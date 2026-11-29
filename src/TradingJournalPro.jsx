@@ -500,7 +500,7 @@ function applyTheme(isDark) {
 
 
 const FONT = {
-  base: "'Geist', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif",
+  base: "'Inter', -apple-system, BlinkMacSystemFont, sans-serif",
 };
 
 function GlobalStyle() {
@@ -513,12 +513,12 @@ function GlobalStyle() {
   }, []);
   return (
     <style>{`
-      @import url('https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700;800&display=swap');
+      @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
       * { box-sizing: border-box; }
       html, body { margin: 0; padding: 0; max-width: 100%; overflow-x: hidden; }
       #root { min-height: 100vh; }
       body { color: ${C.text}; background: ${C.bg}; -webkit-font-smoothing: antialiased; }
-      body { font-family: ${FONT.base}; font-feature-settings: "ss01", "cv11"; }
+      body { font-family: ${FONT.base}; font-feature-settings: "cv11", "ss03"; }
       .tnum { font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
       #root > div { position: relative; z-index: 1; }
       h1 { letter-spacing: -0.03em !important; font-weight: 700 !important; }
@@ -7893,7 +7893,7 @@ function AutoPairLogo({ pair, size = 22 }) {
   const bd = ASSET_BADGE[pair];
   if (bd) return <AssetBadgeSvg bd={bd} size={size} />;
   const txt = String(pair || "?").replace(/USD$|USDT$/, "").slice(0, 3) || "?"; let h = 0; for (const ch of String(pair)) h = (h * 31 + ch.charCodeAt(0)) % 360;
-  return <svg width={size} height={size} viewBox="0 0 40 40" style={{ flexShrink: 0, display: "block" }}><circle cx="20" cy="20" r="19" fill={`hsl(${h} 55% 42%)`} /><text x="20" y="21" textAnchor="middle" dominantBaseline="middle" fill="#fff" fontSize={txt.length > 2 ? 12 : 15} fontWeight="800" fontFamily="Geist, Inter, sans-serif">{txt}</text></svg>;
+  return <svg width={size} height={size} viewBox="0 0 40 40" style={{ flexShrink: 0, display: "block" }}><circle cx="20" cy="20" r="19" fill={`hsl(${h} 55% 42%)`} /><text x="20" y="21" textAnchor="middle" dominantBaseline="middle" fill="#fff" fontSize={txt.length > 2 ? 12 : 15} fontWeight="800" fontFamily="Inter, sans-serif">{txt}</text></svg>;
 }
 // Retire le fond blanc (remplissage depuis les bords, garde le blanc intérieur des drapeaux)
 async function removeWhiteBg(src) {
