@@ -10,7 +10,7 @@ import {
   BookOpen, Newspaper, RefreshCw, MoreHorizontal, CalendarDays,
   Target, Zap, ThumbsUp, ThumbsDown, Share2, Star, AlertTriangle, Check, Clipboard, Camera, FolderOpen, LineChart, Timer, SlidersHorizontal, ArrowLeftRight, Lightbulb, Coins, CircleDot,
   Crosshair, Slash, Square, Ruler, MoveHorizontal, Baseline, ArrowUpToLine, ArrowDownToLine, Rewind, Undo2, Redo2, Database, CandlestickChart, Play, Pause, StepForward, StepBack, Scissors, SkipForward, Cpu, SeparatorVertical, Radio, Minimize2, Maximize2, Magnet, Copy, EyeOff, Eye, Bot, GraduationCap,
-  Tag, ImageIcon } from "lucide-react";
+  Tag, ImageIcon, Wallet } from "lucide-react";
 import {
   ResponsiveContainer, AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip,
   BarChart, Bar, Cell, ReferenceLine, RadarChart, PolarGrid, PolarAngleAxis, PolarRadiusAxis, Radar, LineChart as RLineChart, Line,
@@ -159,10 +159,16 @@ function killzoneLabel(isoDate) {
   const kz = killzoneAt(isoDate);
   return kz ? (kz.name === "New York Matin" ? "NY AM" : kz.name === "New York Après-midi" ? "NY PM" : kz.name) : "Hors killzone";
 }
+/* entre deux sessions (heure de New York) : Asia → London, London → NY, pause NY, après NY */
+function betweenLabel(isoDate) {
+  if (!isoDate) return "Hors session"; if (nyWeekend(isoDate)) return "Week-end";
+  const { min } = nyNow(new Date(isoDate));
+  if (min < 120) return "Asia → London"; if (min < 510) return "London → NY"; if (min >= 660 && min < 810) return "Pause NY"; if (min >= 960 && min < 1200) return "Après NY"; return "Hors session";
+}
 
 // Session / killzone d'un trade : choix manuel (rules.kz) prioritaire sur l'heure
 const KZ_TO_SESS = { "Asia": "Asia Session", "London": "London Session", "NY AM": "New York Session", "NY PM": "New York Session" };
-function kzOfT(t) { const m = t && t.rules && t.rules.kz; return m || killzoneLabel(t && t.entryTime); }
+function kzOfT(t) { const m = t && t.rules && t.rules.kz; if (m) return m; const k = killzoneLabel(t && t.entryTime); return k === "Hors killzone" ? betweenLabel(t && t.entryTime) : k; }
 function sessOfT(t) { const m = t && t.rules && t.rules.kz; return m ? KZ_TO_SESS[m] || "Hors session" : getSession(t && t.entryTime); }
 
 function KillzoneBanner({ part = "all", trades = [] }) {
@@ -585,6 +591,7 @@ function GlobalStyle() {
       .tc-list { display: flex; flex-direction: column; background: ${C.card}; border: 1px solid ${C.border}; border-radius: 16px; overflow: hidden; }
       .tc-list > .tc-row:first-child { border-top: none !important; }
       @supports not (height: 100dvh) { .qtm-box { max-height: calc(100vh - 140px) !important; } }
+      @media (max-width: 600px) { .dash-solde { font-size: 22px !important; } }
       @keyframes kzPulse { 0%,100% { box-shadow: 0 0 0 3px rgba(255,255,255,0.08); } 50% { box-shadow: 0 0 0 6px rgba(255,255,255,0); } }
       @media (max-width: 900px) { .kz-sub { display: none; } }
       @media (max-width: 600px) { .kz-head { justify-content: flex-start !important; padding: 0 4px !important; overflow: visible !important; } }
@@ -1291,7 +1298,7 @@ function tvAutoLoad(onMsg) {
       onMsg && onMsg(`Téléchargement de l'historique ${sym} depuis le site…`);
       const r = await fetch(base + "data/" + TV_SYMS[sym].file); if (!r.ok) return null;
       const txt = await r.text(); const rows = tvParse(txt); if (!rows.length) return null;
-      rows.sort((a, b) => a[0] - b[0]); await tvPut(sym, { rows }); onMsg && onMsg(`${rows.length.toLocaleString("fr-CA")} bougies réelles chargées et gardées sur cet appareil.`); return rows;
+      rows.sort((a, b) => a[0] - b[0]); await tvPut(sym, { rows }); return rows;
     } catch (e) { return null; }
   })());
   P.then((r) => { if (!r) delete TV_AUTOS[sym]; });
@@ -2829,7 +2836,6 @@ function BacktestLab({ onSave, onDelete, appTrades = [], getApp }) {
               <div style={{ display: "flex", gap: 6 }}>{[-1, 1].map((sd) => <button key={sd} onClick={() => { const v = Number(String(lmtP).replace(",", ".")); order(sd, ordT === "lmt" && v > 0 ? { entry: v } : {}); }} style={{ flex: 1, border: "none", borderRadius: 8, padding: "6px 4px", cursor: "pointer", color: "#fff", background: sd > 0 ? "#2962ff" : "#f23645", lineHeight: 1.15, fontFamily: TV_FONT }}><div style={{ fontSize: 11, fontWeight: 700, letterSpacing: 0.6, opacity: 0.9 }}>{sd > 0 ? "ACHAT" : "VENTE"}</div><div style={{ fontSize: 14, fontWeight: 700 }}>{ordT === "lmt" && lmtP ? String(lmtP) : R.rows ? (sd > 0 ? ask() : bid()).toFixed(TV_DIG) : "—"}</div></button>)}</div>
               <TvTick ms={400} render={() => { const d = autoDist(); const L = tvLots(balance(), R.cfg.risk, d), rk = L * (d + TV_SPREAD) * TV_PIPVAL;
                 return <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11.5, color: TV.muted, marginTop: 6, padding: "0 2px" }}><span>Risque <b style={{ color: TV.text }}>{String(R.cfg.risk).replace(".", ",")} %</b></span><span><b style={{ color: TV.blue }}>{L.toFixed(2)} lot</b> · {Math.round(rk)} $</span></div>; }} />
-              <div style={{ fontSize: 10.5, color: TV.muted, marginTop: 4, padding: "0 2px" }}>Glisse les zones verte / rouge pour régler TP et SL.</div>
             </div>}
           </div>
           {/* barre de replay compacte et déplaçable */}
@@ -4020,8 +4026,8 @@ function Sidebar({ view, setView, onNewTrade, totalPnl = 0, totalR = 0 }) {
             return (<React.Fragment key={it.id}>{head}
               <button className="nav-btn nav-item-row" onClick={() => setView(it.id)} title={it.label} style={{
                 ...getS().navItem,
-                background: active ? "rgba(139,124,246,0.18)" : "transparent",
-                color: active ? "#C4BAFB" : C.sidebarTextDim,
+                background: active ? C.purpleDim : "transparent",
+                color: active ? C.purpleBright : C.sidebarTextDim, fontWeight: active ? 700 : 500,
               }}>
                 <Icon size={16} strokeWidth={1.9} />
                 <span className="nav-label">{it.label}</span>
@@ -4071,10 +4077,10 @@ function getS() { return {
   },
   mobileFab: {
     width: 46, height: 46, borderRadius: "50%",
-    background: `linear-gradient(135deg, ${C.purple}, #5B3FE0)`,
+    background: C.purple,
     display: "flex", alignItems: "center", justifyContent: "center",
     marginTop: -18,
-    boxShadow: "0 2px 12px rgba(139,124,246,0.35)",
+    boxShadow: "0 4px 14px rgba(47,107,255,0.35)",
     border: "2px solid rgba(255,255,255,0.12)",
   },
 }; }
@@ -4326,25 +4332,24 @@ function Dashboard({ trades, onOpenTrade, setView, onStatusChange, initialBalanc
         </div>
       } />
 
-      {/* Solde + compte */}
-      <Card style={{ padding: "20px 24px", marginBottom: 14 }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 18, flexWrap: "wrap" }}>
-          <div style={{ flex: 1, minWidth: 180 }}>
-            <div style={{ fontSize: 12, fontWeight: 700, letterSpacing: 1.2, textTransform: "uppercase", color: C.textMuted }}>Solde</div>
-            <div className="tnum" style={{ fontSize: 42, fontWeight: 700, letterSpacing: -1.2, color: C.text, lineHeight: 1.05, marginTop: 6 }}>{fmtUsd(stats.currentBalance)}</div>
-            <div className="tnum" style={{ fontSize: 16, fontWeight: 700, marginTop: 6, color: stats.totalPnl >= 0 ? C.teal : C.red }}>{fmtUsdSigned(stats.totalPnl)}</div>
-          </div>
-          {account && (() => { const funded = account.type === "funded" || account.challenge?.phase === "Financé"; const ph = account.challenge?.phase || 1; const st = funded ? "Compte financé" : account.type === "challenge" || isCF(account) ? `Challenge · Phase ${String(ph).replace(/^phase\s*/i, "")}` : account.type === "real" ? "Compte réel" : account.type === "demo" ? "Démo" : account.name;
-            return <div style={{ display: "flex", alignItems: "center", gap: 14, padding: "12px 16px", borderRadius: 14, border: `1px solid ${C.border}`, background: C.inputBg }}>
-              {isCF(account) ? <img src={CF_SHIELD} alt="" style={{ width: 38, height: 36 }} /> : <AccountLogo acc={account} size={36} />}
-              <div>
-                <div style={{ fontSize: 13, fontWeight: 800, color: funded ? C.teal : C.amber }}>{st}</div>
-                <div className="tnum" style={{ fontSize: 20, fontWeight: 700, color: C.text, marginTop: 2 }}>{fmtUsd(Number(account.balance) || initialBalance).replace(".00", "")}</div>
-                <div style={{ fontSize: 12, color: C.textMuted, fontWeight: 600 }}>{isCF(account) ? "ClickFunded" : account.name}</div>
-              </div>
-            </div>; })()}
-        </div>
-      </Card>
+      {/* Solde + compte, côte à côte (aussi sur iPhone) */}
+      <div style={{ display: "grid", gridTemplateColumns: account ? "minmax(0,1fr) minmax(0,1fr)" : "1fr", gap: 10, marginBottom: 14 }}>
+        <Card style={{ padding: "14px 16px", display: "flex", flexDirection: "column", justifyContent: "center", minWidth: 0 }}>
+          <div style={{ fontSize: 11.5, fontWeight: 700, letterSpacing: 1.1, textTransform: "uppercase", color: C.textMuted }}>Solde</div>
+          <div className="tnum dash-solde" style={{ fontSize: 30, fontWeight: 700, letterSpacing: -0.8, color: C.text, lineHeight: 1.1, marginTop: 4, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{fmtUsd(stats.currentBalance).replace(".00", "")}</div>
+          <div className="tnum" style={{ fontSize: 14, fontWeight: 700, marginTop: 3, color: stats.totalPnl >= 0 ? C.teal : C.red }}>{fmtUsdSigned(stats.totalPnl).replace(".00", "")}</div>
+        </Card>
+        {account && (() => { const funded = account.type === "funded" || account.challenge?.phase === "Financé"; const ph = String(account.challenge?.phase || 1).replace(/^phase\s*/i, ""); const st = funded ? "Financé" : account.type === "challenge" || isCF(account) ? `Challenge · Phase ${ph}` : account.type === "real" ? "Compte réel" : account.type === "demo" ? "Démo" : account.name;
+          const pl = account.platform; const logo = pl === "mt5" ? <Mt5Logo size={34} /> : pl === "tradelocker" ? <TlLogo size={34} /> : isCF(account) ? <img src={CF_SHIELD} alt="" style={{ width: 34, height: 32 }} /> : <AccountLogo acc={account} size={34} />;
+          return <Card style={{ padding: "14px 16px", display: "flex", alignItems: "center", gap: 12, minWidth: 0 }}>
+            {logo}
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontSize: 12, fontWeight: 800, color: funded ? C.teal : C.amber, lineHeight: 1.25 }}>{st}</div>
+              <div className="tnum" style={{ fontSize: 18, fontWeight: 700, color: C.text, marginTop: 2 }}>{fmtUsd(Number(account.balance) || initialBalance).replace(".00", "")}</div>
+              <div style={{ fontSize: 11.5, color: C.textMuted, fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{pl === "mt5" ? "MetaTrader 5" : pl === "tradelocker" ? "TradeLocker" : isCF(account) ? "ClickFunded" : account.name}</div>
+            </div>
+          </Card>; })()}
+      </div>
       {/* Ligne 2 — courbe d'équité large */}
       <Card style={{ padding: "18px 20px 8px", marginBottom: 14 }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
@@ -4684,8 +4689,8 @@ function TradesList({ trades, onOpen: onOpenFull, onNew, onStatusChange, onHome,
                       </div>
                       {monthTrades.map((t) => <TradeRow key={t.id} t={t} onOpen={onOpen} />)}
                     </div>
-                    <div className="tc-list">
-                      {monthTrades.map((t, i) => <MobileTradeCard key={t.id} t={t} onOpen={onOpen} isLast={i === monthTrades.length - 1} />)}
+                    <div>
+                      <DayGroups list={monthTrades} onOpen={onOpen} />
                     </div>
                   </div>
                 )}
@@ -4704,8 +4709,8 @@ function TradesList({ trades, onOpen: onOpenFull, onNew, onStatusChange, onHome,
             {filtered.map((t) => <TradeRow key={t.id} t={t} onOpen={onOpen} />)}
             </div>
           </div>
-          <div className="tc-list">
-            {filtered.map((t, i) => <MobileTradeCard key={t.id} t={t} onOpen={onOpen} isLast={i === filtered.length - 1} />)}
+          <div>
+            <DayGroups list={filtered} onOpen={onOpen} />
           </div>
           </>
           )}
@@ -4984,7 +4989,7 @@ function tradeView(t) {
   const statusTxt = isOpenSt ? "En cours" : isBE ? "Breakeven" : r > 0 ? "Gagné" : r < 0 ? "Perdu" : "Fermé";
   const ts = t.rules?.tfSetups;
   const pds = Array.isArray(ts) && ts.length ? ts.flatMap((x) => (x.setups || []).map((n) => ({ tf: x.tf, name: n }))) : (t.tags || []).filter((g) => TAG_CATALOG.find((c) => c.name === g && c.category === "setup")).map((n) => ({ tf: "", name: n }));
-  const kz = (() => { const k = kzOfT(t); const se = sessOfT(t); return k !== "Hors killzone" ? k : se; })();
+  const kz = kzOfT(t);
   return { isOpenSt, isBE, r, col, exit, statusTxt, pds, kz: String(kz).replace(" Session", "") };
 }
 const SIDE_COL = { long: "#4D9FFF", short: "#FF9F43" };
@@ -5003,7 +5008,7 @@ function BrokerTradeCard({ t, onOpen, isLast }) {
           <span style={{ fontSize: 10.5, fontWeight: 800, letterSpacing: 0.3, padding: "2px 6px", borderRadius: 5, color: SIDE_COL[t.direction] || SIDE_COL.long, background: (SIDE_COL[t.direction] || SIDE_COL.long) + "24" }}>{t.direction === "long" ? "LONG" : "SHORT"}</span>
         </div>
         <div className="tnum" style={{ fontSize: 12.5, color: C.textMuted, marginTop: 3, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-          <span style={{ textTransform: "capitalize" }}>{d.toLocaleDateString("fr-FR", { timeZone: APP_TZ, weekday: "short", day: "numeric" })}</span>{t.positionSize != null && <> · <b style={{ color: C.text, fontWeight: 600 }}>{fpx(Number(t.positionSize).toFixed(2))} lot</b></>} · <span style={{ display: "inline-flex", alignItems: "center", gap: 5, verticalAlign: "-3px" }}><SessionFlag name={V.kz === "Hors killzone" ? "Hors session" : sessOfT(t)} size={14} />{V.kz}</span>
+          {t.positionSize != null && <><b style={{ color: C.text, fontWeight: 600 }}>{fpx(Number(t.positionSize).toFixed(2))}</b> lot{Number(t.positionSize) > 1 ? "s" : ""} · </>}<span style={{ display: "inline-flex", alignItems: "center", gap: 5, verticalAlign: "-3px" }}><SessionFlag name={KZ_TO_SESS[V.kz] || "Hors session"} size={14} />{V.kz}</span>
           {V.pds.length > 0 && <span className="desktop-only" style={{ display: "inline-flex", gap: 5, marginLeft: 8, verticalAlign: "-2px" }}>{V.pds.slice(0, 4).map((x, i) => <PdChip key={i} tf={x.tf} name={x.name} />)}</span>}
         </div>
       </div>
@@ -5073,10 +5078,25 @@ function TagsPage({ trades }) {
     </>}
   </div>;
 }
+/* Trades regroupés par jour : « Samedi 21 novembre » puis les trades du jour */
+function DayGroups({ list, onOpen }) {
+  const groups = []; const idx = {};
+  list.forEach((t) => { const k = new Date(t.entryTime).toLocaleDateString("fr-CA", { timeZone: APP_TZ }); if (idx[k] == null) { idx[k] = groups.length; groups.push({ k, items: [] }); } groups[idx[k]].items.push(t); });
+  return <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>{groups.map((g) => { const tot = g.items.filter((t) => t.status !== "open").reduce((a, t) => a + (Number(t.resultUsd) || 0), 0); const lab = new Date(g.items[0].entryTime).toLocaleDateString("fr-FR", { timeZone: APP_TZ, weekday: "long", day: "numeric", month: "long" });
+    return <div key={g.k}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", padding: "0 4px 7px" }}><span style={{ fontSize: 14, fontWeight: 700, color: C.textSecondary, textTransform: "capitalize" }}>{lab}</span><span className="tnum" style={{ fontSize: 14, fontWeight: 800, color: tot > 0 ? C.teal : tot < 0 ? C.red : C.textMuted }}>{fmtUsdSigned(tot).replace(".00", "")}</span></div>
+      <div className="tc-list">{g.items.map((t, i) => <BrokerTradeCard key={t.id} t={t} onOpen={onOpen} isLast={i === g.items.length - 1} />)}</div>
+    </div>; })}</div>;
+}
 function TradeDrawer({ t, onClose, onEdit }) {
   const V = tradeView(t); const [zoom, setZoom] = useState(null);
   const [rpOpen, setRpOpen] = useState(false);
-  useEffect(() => { const k = (e) => { if (e.key === "Escape") onClose(); }; window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k); }, []);
+  useEffect(() => { const k = (e) => { if (e.key === "Escape") onClose(); }; window.addEventListener("keydown", k); const ob = document.body.style.overflow; document.body.style.overflow = "hidden"; return () => { window.removeEventListener("keydown", k); document.body.style.overflow = ob; }; }, []);
+  /* glisser vers la droite pour fermer (iPhone) */
+  const sw = useRef(null); const [dx, setDx] = useState(0);
+  const ts = (e) => { const p = e.touches[0]; sw.current = { x: p.clientX, y: p.clientY, lock: null }; };
+  const tm = (e) => { const g = sw.current; if (!g) return; const p = e.touches[0]; const ddx = p.clientX - g.x, ddy = p.clientY - g.y; if (g.lock == null && (Math.abs(ddx) > 8 || Math.abs(ddy) > 8)) g.lock = Math.abs(ddx) > Math.abs(ddy) ? "x" : "y"; if (g.lock === "x") setDx(Math.max(0, ddx)); };
+  const te = () => { const g = sw.current; sw.current = null; if (g && g.lock === "x" && dx > 90) onClose(); else setDx(0); };
   const dur = fmtDur(t.entryTime, t.exitTime);
   const dt = (iso) => iso ? new Date(iso).toLocaleString("fr-FR", { timeZone: APP_TZ, day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "—";
   const cell = (l, v, sub, extra = {}) => <div style={{ padding: "10px 14px", ...extra }}><div style={{ fontSize: 12, color: C.textMuted, fontWeight: 600, lineHeight: 1.2 }}>{l}</div><div className="tnum" style={{ fontSize: 16, fontWeight: 700, color: C.text, marginTop: 3, lineHeight: 1.2 }}>{v}</div>{sub && <div style={{ fontSize: 11.5, color: C.textMuted, marginTop: 3, lineHeight: 1.2 }}>{sub}</div>}</div>;
@@ -5085,14 +5105,15 @@ function TradeDrawer({ t, onClose, onEdit }) {
   const rk = tradeRiskUsd(t);
   return <div onClick={onClose} style={{ position: "fixed", inset: 0, zIndex: 1000, fontFamily: FONT.base, color: C.text, background: "rgba(5,6,12,0.55)", backdropFilter: "blur(3px)", animation: "fadeIn .15s ease-out" }}>
     {zoom && <LightBox src={zoom.src} label={zoom.label} onClose={() => setZoom(null)} />}
-    <div onClick={(e) => e.stopPropagation()} style={{ position: "absolute", top: 0, right: 0, bottom: 0, width: "min(520px, 100vw)", background: C.bg, borderLeft: bd, boxShadow: "-30px 0 60px -20px rgba(0,0,0,0.6)", display: "flex", flexDirection: "column", animation: "drawerIn .26s cubic-bezier(.2,.8,.2,1)" }}>
+    <div onClick={(e) => e.stopPropagation()} onTouchStart={ts} onTouchMove={tm} onTouchEnd={te} style={{ position: "absolute", top: 0, right: 0, bottom: 0, width: "min(520px, 100vw)", background: C.bg, borderLeft: bd, boxShadow: "-30px 0 60px -20px rgba(0,0,0,0.6)", display: "flex", flexDirection: "column", animation: dx ? "none" : "drawerIn .26s cubic-bezier(.2,.8,.2,1)", transform: dx ? `translateX(${dx}px)` : "none", transition: dx ? "none" : "transform .2s ease", paddingTop: "env(safe-area-inset-top, 0px)", paddingBottom: "env(safe-area-inset-bottom, 0px)", boxSizing: "border-box" }}>
+      <button onClick={onClose} className="mobile-only" style={{ display: "flex", alignItems: "center", gap: 4, background: "none", border: "none", color: C.purpleBright, fontSize: 16, fontWeight: 600, padding: "12px 16px 0", cursor: "pointer", fontFamily: "inherit", alignSelf: "flex-start" }}><ChevronLeft size={22} /> Retour</button>
       <div style={{ padding: "22px 24px 18px", borderBottom: bd, background: C.bg }}>
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
           <PairLogo pair={t.pair} size={30} />
           <span style={{ fontSize: 21, fontWeight: 800, letterSpacing: -0.4 }}>{t.pair}</span>
           <span style={{ fontSize: 12, fontWeight: 800, padding: "4px 9px", borderRadius: 8, color: SIDE_COL[t.direction] || SIDE_COL.long, background: (SIDE_COL[t.direction] || SIDE_COL.long) + "1f" }}>{t.direction === "long" ? "↗ Long" : "↘ Short"}</span>
           <span style={{ flex: 1 }} />
-          <button onClick={onClose} aria-label="Fermer" style={{ background: "transparent", border: "none", color: C.textMuted, cursor: "pointer", padding: 6, display: "flex" }}><X size={20} /></button>
+          <button onClick={onClose} aria-label="Fermer" style={{ background: C.card, border: bd, borderRadius: 99, width: 40, height: 40, color: C.text, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}><X size={20} /></button>
         </div>
         <div style={{ fontSize: 13.5, color: C.textSecondary, marginTop: 8, fontWeight: 600, textTransform: "capitalize" }}>{dt(t.entryTime)} · {V.kz}</div>
         <div style={{ display: "flex", alignItems: "baseline", gap: 12, marginTop: 12 }}>
@@ -6726,7 +6747,7 @@ function SimpleStats({ trades: tradesAll }) {
     return { n, w, l: l.filter((t) => t.resultR < 0).length, wr: n ? w / n * 100 : 0, r, usd, avg: n ? r / n : 0, pf: gl ? gw / gl : null }; };
   const group = (fn) => { const m = {}; closed.forEach((t) => { (fn(t) || []).forEach((k) => { if (k) (m[k] = m[k] || []).push(t); }); }); return Object.entries(m).map(([k, l]) => ({ k, ...agg(l) })).sort((a, b) => b.r - a.r); };
   const T = agg(closed);
-  const setupsOfT = (t) => { const ts = t.rules?.tfSetups; if (Array.isArray(ts) && ts.length) return ts.flatMap((r) => (r.setups || []).map((x) => x + (r.tf ? " " + r.tf : ""))); const tf = (t.tags || []).find((g) => ["M1","M3","M5","M15","M30","H1","H4","D1","W1","D","W","MN"].includes(g)); return (t.tags || []).filter((g) => TAG_CATALOG.find((c) => c.name === g && c.category === "setup")).map((x) => x + (tf ? " " + tf : "")); };
+  const setupsOfT = (t) => { const ts = t.rules?.tfSetups; if (Array.isArray(ts) && ts.length) return ts.flatMap((r) => (r.setups || []).map((x) => (r.tf ? r.tf + " " : "") + x)); const tf = (t.tags || []).find((g) => ["M1","M3","M5","M15","M30","H1","H4","D1","W1","D","W","MN"].includes(g)); return (t.tags || []).filter((g) => TAG_CATALOG.find((c) => c.name === g && c.category === "setup")).map((x) => x + (tf ? " " + tf : "")); };
   const pairs = group((t) => [t.pair]);
   const setups = group(setupsOfT);
   const statTags = useUserTags(); const tagRows = statTags.length ? group((t) => { const g = (t.tags || []).filter((x) => statTags.includes(x)); return g.length ? g : ["Sans tag"]; }) : [];
@@ -6865,6 +6886,18 @@ function SimpleStats({ trades: tradesAll }) {
         <Kpi l="Meilleur trade" v={X.bestT ? fmtR(X.bestT.resultR) : "—"} sub={X.bestT ? `${X.bestT.pair} · ${new Date(X.bestT.entryTime).toLocaleDateString("fr-FR", { day: "2-digit", month: "short" })}` : ""} c={C.teal} />
         <Kpi l="Pire trade" v={X.worstT ? fmtR(X.worstT.resultR) : "—"} sub={X.worstT ? `${X.worstT.pair} · ${new Date(X.worstT.entryTime).toLocaleDateString("fr-FR", { day: "2-digit", month: "short" })}` : ""} c={C.red} />
       </div></>}
+
+      {/* Ce mois vs mois dernier */}
+      {(() => { const now = new Date(); const mk = (off) => { const m0 = new Date(now.getFullYear(), now.getMonth() + off, 1), m1 = new Date(now.getFullYear(), now.getMonth() + off + 1, 1); const l = trades.filter((t) => t.status !== "open" && t.resultR != null && new Date(t.entryTime) >= m0 && new Date(t.entryTime) < m1); const w = l.filter((t) => t.resultR > 0), lo = l.filter((t) => t.resultR < 0); const gw = w.reduce((a, t) => a + (Number(t.resultUsd) || 0), 0), gl = -lo.reduce((a, t) => a + (Number(t.resultUsd) || 0), 0);
+          return { lab: m0.toLocaleDateString("fr-FR", { month: "long" }), n: l.length, usd: l.reduce((a, t) => a + (Number(t.resultUsd) || 0), 0), wr: l.length ? w.length / l.length * 100 : null, avg: l.length ? l.reduce((a, t) => a + Number(t.resultR), 0) / l.length : null, pf: gl ? gw / gl : null }; };
+        const A = mk(0), B = mk(-1); if (!A.n && !B.n) return null;
+        const rows = [["Résultat", (x) => fmtUsdSigned(x.usd).replace(".00", ""), (x) => x.usd], ["Trades", (x) => String(x.n), null], ["% gagnés", (x) => x.wr == null ? "—" : Math.round(x.wr) + " %", (x) => x.wr], ["R moyen", (x) => x.avg == null ? "—" : fmtR(x.avg), (x) => x.avg], ["Profit factor", (x) => x.pf == null ? "—" : x.pf.toFixed(2), (x) => x.pf]];
+        return <div style={card}><H>Ce mois vs mois dernier</H>
+          <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1.2fr) minmax(0,1fr) minmax(0,1fr) 64px", padding: "0 16px 6px", fontSize: 12, color: C.textMuted, fontWeight: 700, textTransform: "capitalize" }}><span></span><span style={{ textAlign: "right" }}>{B.lab}</span><span style={{ textAlign: "right" }}>{A.lab}</span><span></span></div>
+          {rows.map(([l, f, v]) => { const a = v ? v(A) : null, b = v ? v(B) : null; const up = a != null && b != null ? a > b : null; return <div key={l} className="tnum" style={{ display: "grid", gridTemplateColumns: "minmax(0,1.2fr) minmax(0,1fr) minmax(0,1fr) 64px", alignItems: "center", padding: "10px 16px", borderTop: `1px solid ${C.border}`, fontSize: 14 }}>
+            <span style={{ color: C.textSecondary, fontWeight: 600 }}>{l}</span><span style={{ textAlign: "right", color: C.textMuted, fontWeight: 600 }}>{f(B)}</span><span style={{ textAlign: "right", fontWeight: 800 }}>{f(A)}</span>
+            <span style={{ textAlign: "right", fontSize: 12, fontWeight: 800, color: up == null || a === b ? C.textMuted : up ? C.teal : C.red }}>{up == null || a === b ? "" : up ? "▲" : "▼"}</span></div>; })}
+        </div>; })()}
 
       {/* Long / Short */}
       {(long || short) && <div style={{ ...card, padding: "14px 16px" }}>
@@ -7353,7 +7386,7 @@ function PrepPage({ balance }) {
         
       </div>
       <div>
-        <div style={{ ...card, borderColor: G.col, textAlign: "center" }}>
+        <div style={{ ...card, textAlign: "center", position: "relative", overflow: "hidden" }}><span style={{ position: "absolute", left: 0, right: 0, top: 0, height: 3, background: G.col }} />
           <div style={{ fontSize: 12, color: C.textMuted, fontWeight: 700, letterSpacing: 0.6 }}>NOTE DU SETUP</div>
           <div style={{ fontSize: 64, fontWeight: 800, color: G.col, lineHeight: 1.1 }}>{G.g}</div>
           <div className="tnum" style={{ fontSize: 13, color: C.textSecondary }}>{G.sc} / {PREP_MAX}{G.miss ? ` · ${G.miss} critère${G.miss > 1 ? "s" : ""} à noter` : ""}{G.why ? <div style={{ color: C.red, fontWeight: 600, marginTop: 4 }}>{G.why}</div> : null}</div>
@@ -7470,7 +7503,7 @@ function PlanDeTrading({ trades = [], balance }) {
       <textarea
         value={text}
         onChange={handleChange}
-        placeholder={"Écris ton plan de trading ici...\n\nExemple :\n— Ne trader que London et NY\n— Max 2 trades par jour\n— Stop loss obligatoire\n— Attendre la confirmation MSS\n..."}
+        placeholder=""
         style={{
           minHeight: 260, width: "100%",
           background: C.card,
@@ -7806,7 +7839,7 @@ function SessionFlag({ name, size = 16 }) {
   const n = String(name || "").toLowerCase();
   const cur = n.includes("london") || n.includes("londres") ? "EUR" : n.includes("new york") || n.includes("ny") ? "USD" : n.includes("asia") || n.includes("tokyo") ? "JPY" : null;
   const id = (React.useId ? React.useId() : String(Math.random())).replace(/[:.]/g, "");
-  if (!cur && (n.includes("hors") || n.includes("killzone"))) return <svg width={size} height={size} viewBox="0 0 30 30" style={{ flexShrink: 0, display: "inline-block", verticalAlign: "middle" }} aria-hidden="true"><circle cx="15" cy="15" r="15" fill="#23262C" /><path d="M18.6 8.2a7.4 7.4 0 1 0 3.2 12.9 6 6 0 0 1-3.2-12.9z" fill="#C7CBD3" /><circle cx="21.5" cy="9.5" r="1.1" fill="#C7CBD3" /><circle cx="9" cy="10" r="0.8" fill="#8A909C" /></svg>;
+  if (!cur && (n.includes("hors") || n.includes("killzone"))) return <svg width={size} height={size} viewBox="0 0 30 30" style={{ flexShrink: 0, display: "inline-block", verticalAlign: "middle" }} aria-hidden="true"><circle cx="15" cy="15" r="14.5" fill="#1B1D22" stroke="#3A3E46" /><path d="M15 15 L15 7.5 A7.5 7.5 0 0 1 21.5 18.75 Z" fill="#6B7280" /><circle cx="15" cy="15" r="7.5" fill="none" stroke="#9AA0AA" strokeWidth="1.6" /><circle cx="15" cy="15" r="1.4" fill="#D1D5DB" /></svg>;
   if (!cur) return null;
   return (<svg width={size} height={size} viewBox="0 0 30 30" style={{ flexShrink: 0, display: "inline-block", verticalAlign: "middle" }}>
     <defs><clipPath id={"sf" + id}><circle cx="15" cy="15" r="15" /></clipPath></defs>
@@ -8412,7 +8445,8 @@ function parseTlOrders(text) {
 const TL_API_KEY = "tjp_tl_api";
 const tlApiGet = () => { try { return JSON.parse(localStorage.getItem(TL_API_KEY) || "{}"); } catch (e) { return {}; } };
 const tlApiSet = (o) => { try { localStorage.setItem(TL_API_KEY, JSON.stringify(o)); } catch (e) {} };
-async function tlFetch(path, opt = {}) { const c = tlApiGet(); const base = `https://${c.env === "demo" ? "demo" : "live"}.tradelocker.com/backend-api`;
+/* LECTURE SEULE : seules les requêtes GET sont permises vers le compte (aucun ordre ne peut être passé, modifié ou fermé) */
+async function tlFetch(path, opt = {}) { if (opt.method && opt.method.toUpperCase() !== "GET") throw new Error("lecture seule : requête bloquée"); if (!/^\/(auth\/jwt\/all-accounts|trade\/config|trade\/accounts\/\d+\/(ordersHistory|positions|state|orders))/.test(path)) throw new Error("lecture seule : chemin non autorisé"); const c = tlApiGet(); const base = `https://${c.env === "demo" ? "demo" : "live"}.tradelocker.com/backend-api`;
   const r = await fetch(base + path, { ...opt, headers: { "Content-Type": "application/json", ...(c.token ? { Authorization: "Bearer " + c.token } : {}), ...(c.accNum ? { accNum: String(c.accNum) } : {}), ...(opt.headers || {}) } });
   if (r.status === 401 && c.refresh && !opt._retry) { const rr = await fetch(base + "/auth/jwt/refresh", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ refreshToken: c.refresh }) });
     if (rr.ok) { const j = await rr.json(); tlApiSet({ ...c, token: j.accessToken, refresh: j.refreshToken || c.refresh }); return tlFetch(path, { ...opt, _retry: true }); } }
@@ -8474,6 +8508,19 @@ function Mt5Sync() {
   </div>;
 }
 function TlLogo({ size = 40 }) { return <svg width={size} height={size} viewBox="0 0 447 447" style={{ flexShrink: 0, display: "block", borderRadius: size * 0.24 }} aria-label="TradeLocker"><rect width="447" height="447" fill="#000" /><path fill="#fff" d="M82 82h283v70h-42v-28H124v28H82zM82 295h42v28h199v-28h42v70H82z" /></svg>; }
+async function tlSyncCore(a, trades, setSt = () => {}, months = 6) {
+  const cfg = await tlFetch("/trade/config"); const cols = (cfg.d?.ordersHistoryConfig?.columns || []).map((x) => x.id ?? x);
+  const n = Math.max(1, Math.round(months * 2)); const rows = []; const now = Date.now();
+  for (let i = 0; i < n; i++) { const to = now - i * 15 * 864e5, from = to - 15 * 864e5; setSt(`Lecture de l'historique… ${i + 1}/${n}`); const h = await tlFetch(`/trade/accounts/${a.id}/ordersHistory?from=${from}&to=${to}`); rows.push(...(h.d?.ordersHistory || h.ordersHistory || [])); await new Promise((r) => setTimeout(r, 600)); }
+  const m = tlOrdersToMap(cols, rows); let ex = 0;
+  for (const [k, v] of Object.entries(m)) { const t = (trades || []).find((x) => x.id === "tl_" + k); if (t && v.exitT && !t.exitTime) { window.dispatchEvent(new CustomEvent("tjp-patch-trade", { detail: { id: t.id, patch: { exitTime: new Date(v.exitT).toISOString() } } })); ex++; } }
+  window.dispatchEvent(new CustomEvent("tjp-initial-sl", { detail: m }));
+  tlApiSet({ ...tlApiGet(), lastSync: Date.now() });
+  return `${rows.length} ordres lus · ${Object.keys(m).length} positions${ex ? ` · ${ex} heures de sortie ajoutées` : ""} ✓`;
+}
+/* synchro automatique à l'ouverture (au plus une fois par heure), toujours en lecture seule */
+function useTlAutoSync(trades) { useEffect(() => { const c = tlApiGet(); if (!c.auto || !c.token || !c.accId || !(c.accs || []).length) return; if (Date.now() - (c.lastSync || 0) < 3600e3) return;
+  const a = c.accs.find((x) => String(x.id) === String(c.accId)); if (!a) return; const t = setTimeout(() => { tlSyncCore(a, trades, () => {}, 1).then(() => window.dispatchEvent(new Event("tjp-saved"))).catch(() => {}); }, 4000); return () => clearTimeout(t); }, [trades.length > 0]); }
 function TlApiSync({ trades }) {
   const c0 = tlApiGet(); const [env, setEnv] = useState(c0.env || "live"); const [email, setEmail] = useState(c0.email || ""); const [pw, setPw] = useState(""); const [server, setServer] = useState(c0.server || "");
   const [accs, setAccs] = useState(c0.accs || null); const [acc, setAcc] = useState(c0.accId || ""); const [st, setSt] = useState(""); const [busy, setBusy] = useState(false);
@@ -8484,14 +8531,7 @@ function TlApiSync({ trades }) {
       const a = await tlFetch("/auth/jwt/all-accounts"); const list = (a.accounts || []).map((x) => ({ id: x.id, accNum: x.accNum, name: x.name || x.id, bal: x.accountBalance, cur: x.currency }));
       setAccs(list); tlApiSet({ ...tlApiGet(), accs: list }); setSt(`Connecté ✓ — ${list.length} compte(s)`); } catch (e) { fail(e); } setBusy(false); };
   const sync = async () => { const a = (accs || []).find((x) => String(x.id) === String(acc)); if (!a) return; setBusy(true); setSt("Lecture de l'historique…");
-    try { tlApiSet({ ...tlApiGet(), accId: a.id, accNum: a.accNum }); const cfg = await tlFetch("/trade/config"); const cols = (cfg.d?.ordersHistoryConfig?.columns || []).map((x) => x.id ?? x);
-      /* l'API limite le nombre de lignes par requête : lecture par tranches de 15 jours (6 mois) */
-      const rows = []; const now = Date.now(); for (let i = 0; i < 12; i++) { const to = now - i * 15 * 864e5, from = to - 15 * 864e5; setSt(`Lecture de l'historique… ${i + 1}/12`);
-        const h = await tlFetch(`/trade/accounts/${a.id}/ordersHistory?from=${from}&to=${to}`); rows.push(...(h.d?.ordersHistory || h.ordersHistory || [])); await new Promise((r) => setTimeout(r, 600)); }
-      const m = tlOrdersToMap(cols, rows); let ex = 0;
-      for (const [k, v] of Object.entries(m)) { const t = (trades || []).find((x) => x.id === "tl_" + k); if (t && v.exitT && !t.exitTime) { window.dispatchEvent(new CustomEvent("tjp-patch-trade", { detail: { id: t.id, patch: { exitTime: new Date(v.exitT).toISOString() } } })); ex++; } }
-      window.dispatchEvent(new CustomEvent("tjp-initial-sl", { detail: m }));
-      setSt(`${rows.length} ordres lus · ${Object.keys(m).length} positions · SL/TP de départ mis à jour${ex ? ` · ${ex} heures de sortie ajoutées` : ""} ✓`); } catch (e) { fail(e); } setBusy(false); };
+    try { tlApiSet({ ...tlApiGet(), accId: a.id, accNum: a.accNum, auto: true }); const r0 = await tlSyncCore(a, trades, setSt); setSt(r0); } catch (e) { fail(e); } setBusy(false); };
   const inp = { padding: "8px 10px", borderRadius: 9, border: `1px solid ${C.border}`, background: C.card, color: C.text, fontFamily: "inherit", fontSize: 13, minWidth: 0 };
   const [open, setOpen] = useState(false); const on = !!accs;
   const lab = { fontSize: 12, fontWeight: 700, color: C.textSecondary, marginBottom: 5, display: "block" };
@@ -8500,7 +8540,7 @@ function TlApiSync({ trades }) {
     <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
       <TlLogo size={44} />
       <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={{ fontSize: 16, fontWeight: 800, letterSpacing: -0.2 }}>TradeLocker</div>
+        <div style={{ fontSize: 16, fontWeight: 800, letterSpacing: -0.2 }}>TradeLocker <span style={{ fontSize: 11, fontWeight: 700, color: C.textMuted, marginLeft: 4 }}>lecture seule · synchro auto</span></div>
         {on ? <div style={{ display: "inline-flex", alignItems: "center", gap: 7, fontSize: 13, fontWeight: 700, color: "#22C55E", marginTop: 3 }}><span style={{ width: 15, height: 15, borderRadius: 99, border: "2px solid #22C55E", display: "inline-flex", alignItems: "center", justifyContent: "center" }}><span style={{ width: 7, height: 7, borderRadius: 99, background: "#22C55E" }} /></span>Connecté · {email}</div>
           : <div style={{ fontSize: 13, color: C.textMuted, marginTop: 3 }}>Non connecté</div>}
       </div>
@@ -8862,6 +8902,8 @@ function AccountCard({ acc, accounts, activeAccountId, onSwitchAccount, onSaveAc
   const [editCh, setEditCh] = useState(acc.challenge || { ...CH_DEFAULT });
   const [confirmDel, setConfirmDel] = useState(false);
   const [editLogo, setEditLogo] = useState(acc.logo || null);
+  const [plat, setPlat] = useState(acc.platform || ""); const [cr, setCr] = useState(acc.creds || {});
+  const secKey = "tjp_acc_secret_" + acc.id; const [secret, setSecret] = useState(() => { try { return localStorage.getItem(secKey) || ""; } catch (e) { return ""; } });
   const [logoMsg, setLogoMsg] = useState("");
   const logoRef = useRef(null);
   const setLogoFile = async (file) => {
@@ -8870,7 +8912,8 @@ function AccountCard({ acc, accounts, activeAccountId, onSwitchAccount, onSaveAc
   };
 
   const saveEdit = () => {
-    onSaveAccounts(accounts.map(a => a.id === acc.id ? { ...a, name: editName, balance: Number(editBalance) || 0, broker: editBroker, type: editType, logo: editLogo || null, challenge: editType === "challenge" ? editCh : a.challenge } : a));
+    try { if (secret) localStorage.setItem(secKey, secret); else localStorage.removeItem(secKey); } catch (e) {}
+    onSaveAccounts(accounts.map(a => a.id === acc.id ? { ...a, name: editName, balance: Number(editBalance) || 0, broker: editBroker, type: editType, logo: editLogo || null, platform: plat || null, creds: plat ? cr : null, challenge: editType === "challenge" ? editCh : a.challenge } : a));
     setEditing(false);
   };
 
@@ -8879,7 +8922,7 @@ function AccountCard({ acc, accounts, activeAccountId, onSwitchAccount, onSaveAc
       <div style={{ padding: "12px 14px", display: "flex", alignItems: "center", gap: 12 }}>
         <AccountLogo acc={acc} size={36} />
         <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontSize: 13, fontWeight: 600, color: C.text }}>{acc.name}</div>
+          <div style={{ fontSize: 13, fontWeight: 600, color: C.text, display: "flex", alignItems: "center", gap: 6 }}>{acc.name}{acc.platform === "mt5" ? <Mt5Logo size={16} /> : acc.platform === "tradelocker" ? <TlLogo size={16} /> : null}</div>
           <div style={{ fontSize: 11, color: C.textMuted, marginTop: 2 }}>
             <span style={{ color: acc.challenge?.phase === "Financé" ? C.teal : typeColors[acc.type] || C.teal, fontWeight: 600 }}>{acc.type === "challenge" && acc.challenge?.phase ? (acc.challenge.phase === "Financé" ? "Financé" : "Challenge · " + acc.challenge.phase) : typeLabels[acc.type] || acc.type}</span>
             {acc.broker && ` · ${acc.broker}`}
@@ -8914,8 +8957,22 @@ function AccountCard({ acc, accounts, activeAccountId, onSwitchAccount, onSaveAc
           <input value={editName} onChange={e => setEditName(e.target.value)} placeholder="Nom du compte" style={{ ...inputStyle, fontSize: 12 }} />
           <div style={{ display: "flex", gap: 8 }}>
             <input type="number" value={editBalance} onChange={e => setEditBalance(e.target.value)} placeholder="Solde ($)" style={{ ...inputStyle, fontSize: 12, flex: 1 }} />
-            <input value={editBroker} onChange={e => setEditBroker(e.target.value)} placeholder="Broker" style={{ ...inputStyle, fontSize: 12, flex: 1 }} />
+            <input value={editBroker} onChange={e => setEditBroker(e.target.value)} placeholder="Propfirm / broker" style={{ ...inputStyle, fontSize: 12, flex: 1 }} />
           </div>
+          <div style={{ fontSize: 11.5, fontWeight: 700, color: C.textSecondary, marginTop: 4 }}>Plateforme</div>
+          <div style={{ display: "flex", gap: 6 }}>{[["tradelocker", "TradeLocker", <TlLogo size={18} />], ["mt5", "MetaTrader 5", <Mt5Logo size={18} />], ["", "Autre", null]].map(([v, l, lg]) => <button key={l} type="button" onClick={() => setPlat(v)} style={{ flex: 1, display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 7, padding: "8px 6px", borderRadius: 9, border: `1.5px solid ${plat === v ? C.purple : C.border}`, background: plat === v ? C.purpleDim : "transparent", color: plat === v ? C.text : C.textMuted, fontSize: 12, fontWeight: 700, cursor: "pointer", fontFamily: "inherit" }}>{lg}{l}</button>)}</div>
+          {plat === "tradelocker" && <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+            <input value={cr.email || ""} onChange={(e) => setCr({ ...cr, email: e.target.value })} placeholder="Email TradeLocker" autoComplete="off" style={{ ...inputStyle, fontSize: 12 }} />
+            <input value={cr.server || ""} onChange={(e) => setCr({ ...cr, server: e.target.value })} placeholder="Serveur (ex. ClickFunded)" style={{ ...inputStyle, fontSize: 12 }} />
+            <input value={cr.accNum || ""} onChange={(e) => setCr({ ...cr, accNum: e.target.value })} placeholder="N° de compte" style={{ ...inputStyle, fontSize: 12 }} />
+            <select value={cr.env || "live"} onChange={(e) => setCr({ ...cr, env: e.target.value })} style={{ ...inputStyle, fontSize: 12 }}><option value="live">Live</option><option value="demo">Démo</option></select>
+          </div>}
+          {plat === "mt5" && <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+            <input value={cr.login || ""} onChange={(e) => setCr({ ...cr, login: e.target.value })} placeholder="Login MT5" inputMode="numeric" style={{ ...inputStyle, fontSize: 12 }} />
+            <input value={cr.server || ""} onChange={(e) => setCr({ ...cr, server: e.target.value })} placeholder="Serveur MT5" style={{ ...inputStyle, fontSize: 12 }} />
+            <input value={cr.metaId || ""} onChange={(e) => setCr({ ...cr, metaId: e.target.value })} placeholder="ID compte MetaApi" style={{ ...inputStyle, fontSize: 12 }} />
+            <input value={secret} onChange={(e) => setSecret(e.target.value)} type="password" placeholder="Jeton MetaApi (reste sur cet appareil)" autoComplete="off" style={{ ...inputStyle, fontSize: 12 }} />
+          </div>}
           {editType === "challenge" && <ChallengeFields v={editCh} set={setEditCh} />}
           <div style={{ display: "flex", gap: 8 }}>
             <button onClick={saveEdit} style={{ ...btn.primary, flex: 1, fontSize: 12 }}>Sauvegarder</button>
@@ -8998,6 +9055,11 @@ function SettingsPage({ settings, setSettings, accounts, activeAccountId, onSave
     <div className="fade-in" style={{ maxWidth: cfW || 820 }}>
       <PageHeader title="Paramètres" />
 
+
+      <SettingsSection title="Comptes" icon={Wallet}>
+        {(accounts || []).map((a) => <AccountCard key={a.id} acc={a} accounts={accounts} activeAccountId={activeAccountId || accounts?.[0]?.id} onSwitchAccount={onSwitchAccount} onSaveAccounts={onSaveAccounts} />)}
+        <AddAccountForm accounts={accounts || []} onSaveAccounts={onSaveAccounts} />
+      </SettingsSection>
 
       <SettingsSection title="Connexion compte" icon={RefreshCw}>
         <TlApiSync trades={trades} />
@@ -10991,6 +11053,7 @@ export default function TradingJournalApp() {
     persist(merged);
   };
 
+  useTlAutoSync(trades);
   /* date mal lue (année 1900 ou absurde) : on garde jour, mois et heure, l'année devient celle de l'enregistrement */
   useEffect(() => { (trades || []).forEach((t) => { const fix = (iso) => { if (!iso) return null; const d = new Date(iso); if (isNaN(d.getTime())) return null; const y = d.getUTCFullYear(); if (y >= 2015 && y <= new Date().getUTCFullYear() + 1) return null;
         const ref = new Date(Number(t.updatedAt) || Number(t.createdAt) || Date.now()); let ny = ref.getUTCFullYear(); const nd = new Date(d); nd.setUTCFullYear(ny); if (nd.getTime() > Date.now() + 864e5) nd.setUTCFullYear(ny - 1); return nd.toISOString(); };
