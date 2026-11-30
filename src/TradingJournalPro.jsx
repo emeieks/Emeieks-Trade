@@ -1522,7 +1522,7 @@ function BacktestLab({ onSave, onDelete, appTrades = [], getApp }) {
   const [showSet, setShowSet] = useState(false);
   const [camM, setCamM] = useState(false);
   /* appareil photo façon TradingView : graphique + dessins + en-tête, téléchargé et (au choix) rangé dans Avant / Après du trade rejoué */
-  const snap = async (slot) => { setCamM(false); try {
+  const shotBlob = async () => {
       const shot = R.chart.takeScreenshot(); const ov = ovRef.current; const dpr = shot.width / (boxRef.current?.clientWidth || shot.width) || 1;
       const hh = Math.round(30 * dpr), fh = Math.round(32 * dpr); const cv = document.createElement("canvas"); cv.width = shot.width; cv.height = shot.height + hh + fh; const c = cv.getContext("2d");
       c.fillStyle = "#ffffff"; c.fillRect(0, 0, cv.width, cv.height); c.drawImage(shot, 0, hh); if (ov) c.drawImage(ov, 0, hh, ov.width ? ov.width * (shot.width / ov.width) : shot.width, ov.height ? ov.height * (shot.width / ov.width) : shot.height);
@@ -1531,6 +1531,11 @@ function BacktestLab({ onSave, onDelete, appTrades = [], getApp }) {
       c.fillText(`Emeieks · ${TV_PAIR} · ${TV_TFLAB[R.agg ? R.agg.min : 15] || ""} · Dukascopy`, 10 * dpr, hh / 2); const rtxt = ds + " (New York)"; c.fillStyle = "#787b86"; c.fillText(rtxt, cv.width - c.measureText(rtxt).width - 10 * dpr, hh / 2);
       c.fillStyle = "#131722"; c.font = `800 ${Math.round(15 * dpr)}px -apple-system, Segoe UI, sans-serif`; c.fillText("Emeieks Trade", 10 * dpr, hh + shot.height + fh / 2);
       const blob = await new Promise((r) => cv.toBlob(r, "image/png")); const name = `${TV_PAIR}_${new Date(bt * 1000).toISOString().slice(0, 16).replace(/[:T]/g, "-")}.png`;
+      return { blob, name }; };
+  /* photo automatique à la fin d'un trade : SL et TP visibles, rangée dans « Après » du trade du journal backtest */
+  const autoShot = (tr) => { const prev = R.selTr; R.selTr = tr; try { rerender(); } catch (e) {}
+    setTimeout(async () => { try { const { blob, name } = await shotBlob(); setTimeout(() => window.dispatchEvent(new CustomEvent("tjp-trade-shot", { detail: { id: tr.appId, slot: "after", blob, name } })), 1500); } catch (e) {} if (R.selTr === tr) R.selTr = prev; }, 180); };
+  const snap = async (slot) => { setCamM(false); try { const { blob, name } = await shotBlob();
       const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
       const rt = [...R.trades].reverse().find((x) => x.real && x.realId && !x.noBE);
       if (slot && rt) { window.dispatchEvent(new CustomEvent("tjp-trade-shot", { detail: { id: rt.realId, slot, blob, name } })); setMsg(`📸 Photo enregistrée et ajoutée dans « ${slot === "before" ? "Avant" : "Après"} » de ton trade.`); }
@@ -1701,7 +1706,7 @@ function BacktestLab({ onSave, onDelete, appTrades = [], getApp }) {
     tr.status = "closed"; tr.exit = px; tr.closeT = t ?? R.rows[R.ci][0]; tr.reason = why;
     tr.pips = ((px - tr.entry) * tr.side) / TV_PIP; tr.pnl = tr.pips * TV_PIPVAL * tr.lots; tr.r = tr.risk ? tr.pnl / tr.risk : 0;
     R.unseenAdd = (R.unseenAdd || 0) + 1;
-    if (R.onSave && !R.demo && !tr.appId && !tr.bot && !(curSess() || {}).bot && !(curSess() || {}).noSave) { tr.appId = uid(); R.saveApp(tr); }
+    if (R.onSave && !R.demo && !tr.appId && !tr.bot && !(curSess() || {}).bot && !(curSess() || {}).noSave) { tr.appId = uid(); R.saveApp(tr); autoShot(tr); }
     if (R.prop && !tr.bot) propCheck(tr.closeT);
     if (tr.real && tr.realId) { /* trade réel rejoué : résultat renvoyé au journal (BE 50 % ou sans BE) */
       const be = why === "SL" && tr.beAuto; const out = be ? "BE" : why;
@@ -2835,7 +2840,7 @@ function BacktestLab({ onSave, onDelete, appTrades = [], getApp }) {
             {indList.filter(([n]) => indFav.includes(n)).length > 0 && <div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginTop: 4, pointerEvents: "auto" }}>
               {indList.filter(([n]) => indFav.includes(n)).map(([n, on, fn]) => <span key={n} onClick={() => fn(!on)} title={on ? "Masquer" : "Afficher"} style={{ cursor: "pointer", fontSize: 12, padding: "1px 7px", borderRadius: 4, border: `1px solid ${TV.border}`, background: "#fff", color: on ? TV.text : TV.muted, textDecoration: on ? "none" : "line-through", userSelect: "none" }}>{on ? <Eye size={12} style={{ verticalAlign: "-1px" }} /> : <EyeOff size={12} style={{ verticalAlign: "-1px" }} />} {n}</span>)}
             </div>}
-            {cfg.showBS !== false && <div onMouseDown={(e) => e.stopPropagation()} style={{ marginTop: 8, pointerEvents: "auto", width: 236, background: "rgba(255,255,255,0.97)", border: "1px solid #e6e8ee", borderRadius: 12, boxShadow: "0 6px 20px rgba(19,23,34,0.10)", padding: 8, fontFamily: TV_FONT }}>
+            {false && <div onMouseDown={(e) => e.stopPropagation()} style={{ marginTop: 8, pointerEvents: "auto", width: 236, background: "rgba(255,255,255,0.97)", border: "1px solid #e6e8ee", borderRadius: 12, boxShadow: "0 6px 20px rgba(19,23,34,0.10)", padding: 8, fontFamily: TV_FONT }}>
               <div style={{ display: "flex", background: "#f2f3f6", borderRadius: 8, padding: 2, marginBottom: 6 }}>{[["mkt", "Marché"], ["lmt", "Limite"]].map(([k, l]) => <button key={k} onClick={() => { setOrdT(k); if (k === "lmt" && !lmtP && R.rows) setLmtP(bid().toFixed(TV_DIG)); }} style={{ flex: 1, border: "none", borderRadius: 6, padding: "5px 0", fontSize: 12.5, fontWeight: 700, cursor: "pointer", fontFamily: TV_FONT, background: ordT === k ? "#fff" : "transparent", color: ordT === k ? TV.text : TV.muted, boxShadow: ordT === k ? "0 1px 3px rgba(0,0,0,0.10)" : "none" }}>{l}</button>)}</div>
               {ordT === "lmt" && <input value={lmtP} onChange={(e) => setLmtP(e.target.value)} inputMode="decimal" aria-label="Prix limite" placeholder="Prix" style={{ width: "100%", boxSizing: "border-box", border: "1px solid #e6e8ee", borderRadius: 8, padding: "6px 8px", fontSize: 13.5, fontWeight: 600, marginBottom: 6, fontFamily: TV_FONT, textAlign: "center" }} />}
               <div style={{ display: "flex", gap: 6 }}>{[-1, 1].map((sd) => <button key={sd} onClick={() => { const v = Number(String(lmtP).replace(",", ".")); order(sd, ordT === "lmt" && v > 0 ? { entry: v } : {}); }} style={{ flex: 1, border: "none", borderRadius: 8, padding: "6px 4px", cursor: "pointer", color: "#fff", background: sd > 0 ? "#2962ff" : "#f23645", lineHeight: 1.15, fontFamily: TV_FONT }}><div style={{ fontSize: 11, fontWeight: 700, letterSpacing: 0.6, opacity: 0.9 }}>{sd > 0 ? "ACHAT" : "VENTE"}</div><div style={{ fontSize: 14, fontWeight: 700 }}>{ordT === "lmt" && lmtP ? String(lmtP) : R.rows ? (sd > 0 ? ask() : bid()).toFixed(TV_DIG) : "—"}</div></button>)}</div>
@@ -2907,6 +2912,7 @@ function BacktestLab({ onSave, onDelete, appTrades = [], getApp }) {
 <select value={R.rows ? tvYear(R.rows[R.ci][0]) : ""} onChange={(e) => { jumpTo(e.target.value + "-01-02"); e.target.blur(); }} title="Changer d'année (les positions restent ouvertes)" style={{ border: "none", background: "transparent", fontSize: 13, fontWeight: 700, color: TV.text, cursor: "pointer" }}>{years.map((y) => <option key={y} value={y}>{y}</option>)}</select>
           <span style={{ fontSize: 13, whiteSpace: "nowrap" }}>Solde <b>{tvMoney(balance())}</b> · Équité <b>{tvMoney(balance() + upnl)}</b> · P&L ouvert <b style={{ color: upnl >= 0 ? TV.green : TV.red }}>{tvMoney(upnl)}</b></span>
         </div>
+        {!panel && <button onClick={() => setPanel(true)} style={{ position: "absolute", right: 14, bottom: 56, zIndex: 30, border: "none", borderRadius: 99, background: "#1A1A1C", color: "#F2F3F5", padding: "9px 14px", fontSize: 13, fontWeight: 700, cursor: "pointer", fontFamily: "inherit", boxShadow: "0 8px 24px rgba(0,0,0,.3)" }}>Afficher le téléphone</button>}
         {panel && (() => {
           const hist = [...(R.archive || []), ...closed].slice().sort((a, b) => (b.closeT || b.openT) - (a.closeT || a.openT)).slice(0, 60);
           const plOf = (t) => (t.status === "open" ? (((t.side > 0 ? bid() : ask()) - t.entry) * t.side / TV_PIP) * TV_PIPVAL * t.lots : 0);
@@ -2915,7 +2921,7 @@ function BacktestLab({ onSave, onDelete, appTrades = [], getApp }) {
             <div style={{ minWidth: 0 }}><div style={{ fontSize: 14.5, fontWeight: 700 }}>{l1}</div><div style={{ fontSize: 12.5, color: "#A1A1A6", marginTop: 3 }}>{l2}</div>{extra}</div>
             <div style={{ textAlign: "right", flexShrink: 0 }}><div style={{ fontSize: 16, fontWeight: 800, color: col }}>{val}</div><div style={{ fontSize: 11, color: "#A1A1A6", marginTop: 3 }}>{sub}</div></div></div>;
           const pb = { border: "none", borderRadius: 7, padding: "4px 9px", fontSize: 11.5, fontWeight: 700, cursor: "pointer", fontFamily: "inherit", background: "#2C2C2E", color: "#F2F3F5" };
-          return <div onMouseDown={(e) => e.stopPropagation()} style={{ position: "absolute", right: 14, bottom: 56, zIndex: 30, width: 330, height: "min(640px, calc(100% - 90px))", boxSizing: "border-box", borderRadius: 46, background: "#1A1A1C", padding: 10, boxShadow: "0 24px 70px rgba(0,0,0,.45), inset 0 0 0 2px #2C2C2E", fontFamily: "Inter, -apple-system, sans-serif" }}>
+          return <div onMouseDown={(e) => e.stopPropagation()} style={{ position: "absolute", right: 14, bottom: 56, zIndex: 30, width: 290, height: "min(560px, calc(100% - 90px))", boxSizing: "border-box", borderRadius: 42, background: "#1A1A1C", padding: 9, boxShadow: "0 24px 70px rgba(0,0,0,.45), inset 0 0 0 2px #2C2C2E", fontFamily: "Inter, -apple-system, sans-serif" }}>
             <div style={{ position: "relative", width: "100%", height: "100%", borderRadius: 37, background: "#000", color: "#F2F3F5", overflow: "hidden", display: "flex", flexDirection: "column" }}>
               <div style={{ position: "absolute", top: 9, left: "50%", marginLeft: -46, width: 92, height: 26, borderRadius: 99, background: "#0A0A0A" }} />
               <div style={{ display: "flex", justifyContent: "space-between", padding: "13px 24px 0", fontSize: 13, fontWeight: 700 }}><span>{curT.slice(11, 16)}</span><button onClick={() => setPanel(false)} aria-label="Fermer le téléphone" style={{ border: "none", background: "transparent", color: "#A1A1A6", cursor: "pointer", fontSize: 14, padding: 0 }}>✕</button></div>
@@ -10616,7 +10622,7 @@ function BacktestPage(props) {
 
       </div>
       <div style={{ display: tab === "chart" ? "block" : "none" }}><BacktestLabMemo key={symKey} {...stable} /></div>
-      {tab === "stats" && <><BtWipe trades={props.trades} onDelete={props.onDelete} /><BacktestView {...props} /></>}
+      {tab === "stats" && <><BtWipe trades={props.trades} onDelete={props.onDelete} /><SimpleStats trades={props.trades.filter((t) => t.accountId === BT_ACC)} /><div style={{ height: 18 }} /><BacktestView {...props} /></>}
     </div>
   );
 }
@@ -10756,7 +10762,7 @@ function BacktestView({ trades, onSave, onDelete, showToast, pairs, appSettings 
       </div>}
       <div style={{ display: "flex", gap: 6, overflowX: "auto", paddingBottom: 6, marginBottom: 6 }}>
         <button onClick={() => setYearF("all")} style={chip(yearF === "all")}>Tout</button>
-        {BT_YEARS.map((y) => <button key={y} onClick={() => setYearF(y)} style={{ ...chip(yearF === y), flexShrink: 0 }}>{y}</button>)}
+        {BT_YEARS.map((y) => <button key={y} onClick={() => setYearF(y)} style={{ ...chip(yearF === y), flexShrink: 0 }}>{y} <span style={{ opacity: 0.6 }}>({bt.filter((t) => String(t.entryTime).slice(0, 4) === String(y)).length})</span></button>)}
       </div>
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 12 }}>
         <button onClick={() => setPairF("all")} style={chip(pairF === "all")}>Toutes paires</button>
