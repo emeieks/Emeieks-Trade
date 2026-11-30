@@ -1368,9 +1368,14 @@ const tvBs = (arr, v) => { let lo = 0, hi = arr.length - 1, r = -1; while (lo <=
 const tvMoney = (v) => (v < 0 ? "-" : "") + "$" + Math.abs(v).toLocaleString("fr-CA", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 /* icônes noir et blanc de la barre de replay */
 const TvIco = {
+  selbar: <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.2" aria-hidden="true"><path d="M3.5 2.5v13M6.5 2.5v13" /><path d="M15 9H9.5m2.5-2.5L9.5 9l2.5 2.5" /></svg>,
+  flag: <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.2" aria-hidden="true"><path d="M4.5 16V2.5h8l-1.5 3 1.5 3h-8" /></svg>,
+  dice: <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.2" aria-hidden="true"><rect x="2.5" y="5.5" width="10" height="10" rx="2" /><circle cx="5.5" cy="8.5" r=".8" fill="currentColor" /><circle cx="9.5" cy="12.5" r=".8" fill="currentColor" /><circle cx="7.5" cy="10.5" r=".8" fill="currentColor" /><path d="M14.5 1.5v3M13 3h3" /></svg>,
+  fwd: <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.2" aria-hidden="true"><path d="M5 3.5 12 9l-7 5.5z" /><path d="M14 3.5v11" /></svg>,
+  jump: <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.2" aria-hidden="true"><path d="M3 3.5 10 9l-7 5.5z" /><path d="M12.5 3.5v11M15.5 3.5v11" /></svg>,
   cal: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><rect x="3.5" y="5" width="17" height="15.5" rx="2" /><path d="M3.5 9.5h17M8 3v4M16 3v4" /><path d="M7.5 13h2M11 13h2M14.5 13h2M7.5 16.5h2M11 16.5h2" /></svg>,
   cut: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"><circle cx="6.5" cy="6.5" r="2.8" /><circle cx="6.5" cy="17.5" r="2.8" /><path d="M8.6 8.4L20 18M8.6 15.6L20 6" /></svg>,
-  play: <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.8v14.4a.8.8 0 0 0 1.2.7l11.4-7.2a.8.8 0 0 0 0-1.4L8.2 4.1A.8.8 0 0 0 7 4.8z" /></svg>,
+  play: <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.2" aria-hidden="true"><path d="M5 3.5 14 9l-9 5.5z" /></svg>,
   pause: <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4.5" width="4" height="15" rx="1" /><rect x="14" y="4.5" width="4" height="15" rx="1" /></svg>,
   candle: <svg width="26" height="18" viewBox="0 0 30 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"><path d="M5 2v4M5 15v3" /><rect x="2" y="6" width="6" height="9" rx="1" fill="currentColor" /><text x="12" y="15" fontSize="11" fontWeight="700" fill="currentColor" stroke="none" fontFamily="Arial, sans-serif">+1</text></svg>,
   day: <span style={{ fontSize: 14, fontWeight: 700, fontFamily: "Arial, sans-serif", lineHeight: "18px" }}>+1</span>,
@@ -1489,7 +1494,7 @@ function BacktestLab({ onSave, onDelete, appTrades = [], getApp }) {
   const slP = cfg.slP, setSlP = (v) => setCfg({ ...R.cfg, slP: v });
   const rr = cfg.rr, setRr = (v) => setCfg({ ...R.cfg, rr: v });
   const cap = cfg.cap, setCap = (v) => setCfg({ ...R.cfg, cap: v });
-  const [panel, setPanel] = useState(false);
+  const [panel, setPanel] = useState(true); const [repMenu, setRepMenu] = useState(false);
   const [histM, setHistM] = useState("cur");
   const [barPos, setBarPos] = useState(null);
   const [tab, setTab] = useState("pos");
@@ -2843,15 +2848,22 @@ function BacktestLab({ onSave, onDelete, appTrades = [], getApp }) {
           <div style={{ ...(cfg.repTop ? { position: "relative", boxShadow: "none" } : { position: "absolute", ...(barPos ? { left: barPos.x, top: barPos.y } : { left: "50%", bottom: 42, transform: "translateX(-50%)" }) }), zIndex: 5, background: "#fff", border: `1px solid ${TV.border}`, borderRadius: 8, boxShadow: "0 2px 10px rgba(0,0,0,0.12)", display: "flex", alignItems: "center", gap: 0, padding: "2px 4px", whiteSpace: "nowrap" }}>
             {!cfg.repTop && <div title="Déplacer la barre" onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); const host = e.currentTarget.parentElement.parentElement.getBoundingClientRect(), me = e.currentTarget.parentElement.getBoundingClientRect(); const ox = e.clientX - me.left, oy = e.clientY - me.top; const mv = (ev) => setBarPos({ x: Math.max(0, Math.min(host.width - me.width, ev.clientX - host.left - ox)), y: Math.max(0, Math.min(host.height - me.height, ev.clientY - host.top - oy)) }); const upf = () => { window.removeEventListener("mousemove", mv); window.removeEventListener("mouseup", upf); }; window.addEventListener("mousemove", mv); window.addEventListener("mouseup", upf); }}
               style={{ cursor: "grab", padding: "0 3px", color: TV.muted, fontSize: 13, letterSpacing: -2, userSelect: "none" }}>⋮⋮</div>}
-            <TvBtn title={cfg.repTop ? "Remettre la barre de replay sur le graphique" : "Mettre la barre de replay en haut, à côté des outils"} active={!!cfg.repTop} onClick={() => setCfg({ ...R.cfg, repTop: !R.cfg.repTop })} style={{ padding: "5px 5px", color: cfg.repTop ? "#f5a623" : TV.muted }}><Star size={14} fill={cfg.repTop ? "currentColor" : "none"} /></TvBtn>
-            <TvBtn title="Sélectionner la date (Alt+G)" onClick={openDate} style={{ padding: "5px 6px" }}>{TvIco.cal}</TvBtn>
+            <TvBtn title={cfg.repTop ? "Remettre la barre sur le graphique" : "Épingler la barre en haut"} active={!!cfg.repTop} onClick={() => setCfg({ ...R.cfg, repTop: !R.cfg.repTop })} style={{ padding: "5px 5px", color: cfg.repTop ? "#f5a623" : TV.muted }}><Star size={14} fill={cfg.repTop ? "currentColor" : "none"} /></TvBtn>
             <input ref={dateRef} className="tv-hidden-date" type="date" onChange={(e) => jumpTo(e.target.value)} style={{ position: "absolute", opacity: 0, width: 1, height: 1, left: 20, bottom: 0, pointerEvents: "none" }} aria-label="Date de départ" />
-            <TvBtn title="Sélectionner la barre : clique sur une bougie pour reprendre le replay à partir de là" active={selBar} onClick={() => { setPlaying(false); R.selBar = !selBar; setSelBar(!selBar); }} style={{ padding: "5px 6px" }}>{TvIco.cut}</TvBtn>
-            <TvBtn title="Lecture / pause (Espace) · → avancer · ← reculer" onClick={() => setPlaying((p) => !p)} style={{ padding: "5px 6px" }}>{playing ? TvIco.pause : TvIco.play}</TvBtn>
-            {sessM && <TvBtn title="Jour suivant : saute à la prochaine session" onClick={() => goSession(sessM, true)} style={{ padding: "5px 6px", fontWeight: 700 }}><SkipForward size={16} /></TvBtn>}
-            <TvBtn title="Bougie suivante : affiche une seule nouvelle bougie, complète" onClick={() => { if (!R.agg) return; const A = R.agg; const endK = (k) => (k + 1 < A.start.length ? A.start[k + 1] - 1 : R.rows.length - 1); let tgt = endK(R.k); if (tgt <= R.ci) tgt = endK(R.k + 1); step(Math.max(1, tgt - R.ci)); }} style={{ padding: "5px 5px" }}>{TvIco.candle}</TvBtn>
+            <div style={{ position: "relative", display: "flex", alignItems: "center" }}>
+              <TvBtn title="Sélectionner la barre" active={selBar} onClick={() => { setPlaying(false); R.selBar = !selBar; setSelBar(!selBar); setRepMenu(false); }} style={{ padding: "5px 8px", gap: 8, fontSize: 14 }}>{TvIco.selbar}Sélectionner la barre</TvBtn>
+              <TvBtn title="Point de départ" active={repMenu} onClick={() => setRepMenu((v) => !v)} style={{ padding: "5px 4px" }}><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true" style={{ transform: repMenu === cfg.repTop ? "rotate(180deg)" : "none" }}><path d="M3 7.5 6 4.5l3 3" /></svg></TvBtn>
+              {repMenu && <div onMouseDown={(e) => e.stopPropagation()} style={{ position: "absolute", left: 0, ...(cfg.repTop ? { top: "calc(100% + 8px)" } : { bottom: "calc(100% + 8px)" }), zIndex: 60, background: "#fff", borderRadius: 8, boxShadow: "0 4px 22px rgba(0,0,0,0.18)", padding: 6, minWidth: 210 }}>
+                <div style={{ fontSize: 11, color: TV.muted, letterSpacing: 0.3, padding: "6px 8px 8px" }}>SÉLECTIONNEZ LE POINT DE DÉPART</div>
+                {[[TvIco.selbar, "Barre", () => { setPlaying(false); R.selBar = true; setSelBar(true); }], [TvIco.cal, "Date…", openDate], [TvIco.flag, "Première date disponible", () => { setPlaying(false); goToIndex(Math.min(300, R.rows ? R.rows.length - 1 : 0)); }], [TvIco.dice, "Barre aléatoire", () => { if (!R.rows) return; setPlaying(false); goToIndex(300 + Math.floor(Math.random() * Math.max(1, R.rows.length - 600))); }]].map(([ic, l, fn]) => <button key={l} onClick={() => { setRepMenu(false); fn(); }} onMouseEnter={(e) => (e.currentTarget.style.background = TV.hover)} onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")} style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", border: "none", background: "transparent", borderRadius: 6, padding: "7px 8px", fontSize: 14, color: TV.text, cursor: "pointer", fontFamily: TV_FONT, textAlign: "left" }}>{ic}{l}</button>)}
+              </div>}
+            </div>
+            <span style={{ width: 1, height: 20, background: TV.border, margin: "0 6px" }} />
+            <TvBtn title="Lecture / pause (Espace)" onClick={() => setPlaying((p) => !p)} style={{ padding: "5px 7px" }}>{playing ? TvIco.pause : TvIco.play}</TvBtn>
+            <TvBtn title="Bougie suivante : affiche une seule nouvelle bougie, complète" onClick={() => { if (!R.agg) return; const A = R.agg; const endK = (k) => (k + 1 < A.start.length ? A.start[k + 1] - 1 : R.rows.length - 1); let tgt = endK(R.k); if (tgt <= R.ci) tgt = endK(R.k + 1); step(Math.max(1, tgt - R.ci)); }} style={{ padding: "5px 5px" }}>{TvIco.fwd}</TvBtn>
             <select value={spd} onChange={(e) => { setSpd(+e.target.value); e.target.blur(); }} title="Vitesse" style={{ border: "none", background: "transparent", fontSize: 13, fontWeight: 600, color: TV.text, cursor: "pointer" }}>{TV_SPEEDS.map(([v]) => <option key={v} value={v}>{String(v).replace(".", ",")}x</option>)}</select>
             <select value={stepTf} onChange={(e) => { setStepTf(+e.target.value); e.target.blur(); }} title="Pas de lecture" style={{ border: "none", background: "transparent", fontSize: 13, fontWeight: 600, color: TV.text, cursor: "pointer" }}>{TV_TFS.slice(0, 10).map(([n, m]) => <option key={n} value={m}>{n}</option>)}</select>
+            {sessM && <TvBtn title="Jour suivant : saute à la prochaine session" onClick={() => goSession(sessM, true)} style={{ padding: "5px 6px", fontWeight: 700 }}>{TvIco.jump}</TvBtn>}
           </div>
           ); return cfg.repTop && repSlot ? createPortal(bar, repSlot) : bar; })()}
           {/* boutons de l'échelle : A = ajustement auto, » = revenir aux dernières bougies */}
@@ -2879,7 +2891,7 @@ function BacktestLab({ onSave, onDelete, appTrades = [], getApp }) {
       {/* panneau Replay Trading */}
       <div className={zen && zenTr ? "" : "zh"} style={{ borderTop: `4px solid ${TV.hover}`, flexShrink: 0 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 4, padding: "2px 8px", overflowX: "auto" }}>
-          <TvBtn onClick={() => setPanel((p) => !p)} style={{ fontWeight: 600 }}><Rewind size={15} />Replay Trading {unseen > 0 && <span style={{ background: TV.blue, color: "#fff", borderRadius: 10, fontSize: 11, fontWeight: 700, padding: "1px 6px" }}>{unseen}</span>}<ChevronDown size={14} style={{ transform: panel ? "none" : "rotate(180deg)" }} /></TvBtn>
+          <TvBtn onClick={() => setPanel((p) => !p)} style={{ fontWeight: 600 }}><Rewind size={15} />Téléphone {unseen > 0 && <span style={{ background: TV.blue, color: "#fff", borderRadius: 10, fontSize: 11, fontWeight: 700, padding: "1px 6px" }}>{unseen}</span>}<ChevronDown size={14} style={{ transform: panel ? "none" : "rotate(180deg)" }} /></TvBtn>
           {sep}
           {[["pos", `Positions (${opened.length})`], ["hist", `Historique (${closed.length})`], ["stats", "Statistiques"]].map(([id, n]) => <TvBtn key={id} active={panel && tab === id} onClick={() => { setTab(id); setPanel(true); if (id === "hist") setUnseen(0); }}>{n}{id === "hist" && unseen > 0 && <span style={{ background: TV.blue, color: "#fff", borderRadius: 10, fontSize: 11, fontWeight: 700, padding: "1px 6px", marginLeft: 2 }}>{unseen}</span>}</TvBtn>)}
           {sep}
@@ -2895,68 +2907,47 @@ function BacktestLab({ onSave, onDelete, appTrades = [], getApp }) {
 <select value={R.rows ? tvYear(R.rows[R.ci][0]) : ""} onChange={(e) => { jumpTo(e.target.value + "-01-02"); e.target.blur(); }} title="Changer d'année (les positions restent ouvertes)" style={{ border: "none", background: "transparent", fontSize: 13, fontWeight: 700, color: TV.text, cursor: "pointer" }}>{years.map((y) => <option key={y} value={y}>{y}</option>)}</select>
           <span style={{ fontSize: 13, whiteSpace: "nowrap" }}>Solde <b>{tvMoney(balance())}</b> · Équité <b>{tvMoney(balance() + upnl)}</b> · P&L ouvert <b style={{ color: upnl >= 0 ? TV.green : TV.red }}>{tvMoney(upnl)}</b></span>
         </div>
-        {panel && (
-          <div style={{ height: 170, overflow: "auto", padding: "4px 12px 10px", fontSize: 13 }}>
-            {tab === "pos" && (opened.length ? (
-              <table style={{ width: "100%", borderCollapse: "collapse" }}>
-                <thead><tr style={{ color: TV.muted, textAlign: "left" }}><th>#</th><th>Sens</th><th>Lots</th><th>Entrée</th><th>SL</th><th>TP</th><th>Statut</th><th>PD arrays</th><th>P&L</th><th></th><th></th></tr></thead>
-                <tbody>{opened.map((t) => { const pl = t.status === "open" ? (((t.side > 0 ? bid() : ask()) - t.entry) * t.side / TV_PIP) * TV_PIPVAL * t.lots : 0; return (
-                  <tr key={t.id} style={{ borderTop: `1px solid ${TV.border}` }}>
-                    <td><b>#{dispNo(t)}</b></td><td style={{ color: t.side > 0 ? TV.blue : TV.red, fontWeight: 600 }}>{t.side > 0 ? "Long" : "Short"}</td><td>{t.lots.toFixed(2)}</td><td>{t.entry.toFixed(TV_DIG)}</td><td>{t.sl.toFixed(TV_DIG)}</td><td>{t.tp.toFixed(TV_DIG)}</td><td>{t.status === "open" ? "Ouvert" : "En attente"}</td><td style={{ fontSize: 12 }}><TvPdPicker tr={t} addPd={addPd} delPd={delPd} /></td>
-                    <td style={{ color: pl >= 0 ? TV.green : TV.red }}>{tvMoney(pl)}</td>
-                    <td style={{ whiteSpace: "nowrap" }}>{t.status === "open" && <button style={{ ...inp, width: "auto", cursor: "pointer" }} onClick={() => toBE(t)} title="Stop au point mort">BE</button>} <button style={{ ...inp, width: "auto", cursor: "pointer" }} onClick={() => closeOne(t)}>{t.status === "open" ? "Fermer" : "Annuler"}</button> <button title="Supprimer" style={{ ...inp, width: "auto", cursor: "pointer", color: TV.red }} onClick={() => delTrade(t)}><Trash2 size={13} /></button></td>
-                  </tr>); })}</tbody>
-              </table>) : <div style={{ color: TV.muted, padding: 8 }}>Aucune position. Clique BUY / SELL en haut à gauche du graphique, ou choisis l'outil Position longue / courte et clique sur le prix voulu. Glisse ensuite les bords vert et rouge pour régler le TP et le SL.</div>)}
-            {tab === "hist" && (() => {
-              const all = [...(R.archive || []), ...closed]; const mk = (t) => tvNyIso(t.openT).slice(0, 7);
-              const curK = R.rows ? tvNyIso(R.rows[R.ci][0]).slice(0, 7) : ""; const months = [...new Set(all.map(mk))].sort().reverse();
-              const key = histM === "cur" ? curK : histM; const list = histM === "all" ? all : all.filter((t) => mk(t) === key);
-              const mName = (k) => { const [y, m] = k.split("-"); return TV_MOIS[+m - 1] + " " + y; };
-              const tot = list.reduce((a, t) => a + (t.r || 0), 0), pnl = list.reduce((a, t) => a + (t.pnl || 0), 0);
-              return <>
-                <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap", padding: "4px 0" }}>
-                  <select value={histM} onChange={(e) => { setHistM(e.target.value); e.target.blur(); }} style={{ fontSize: 13, padding: "3px 6px", fontFamily: TV_FONT }}>
-                    <option value="cur">Ce mois-ci ({curK ? mName(curK) : ""})</option><option value="all">Tous les mois</option>
-                    {months.map((k) => <option key={k} value={k}>{mName(k)} · {all.filter((t) => mk(t) === k).length} trade(s)</option>)}
-                  </select>
-                  <span style={{ fontSize: 13, color: TV.muted }}>{list.length} trade(s) · <b style={{ color: tot >= 0 ? TV.green : TV.red }}>{(tot >= 0 ? "+" : "") + tot.toFixed(2)} R</b> · <b style={{ color: pnl >= 0 ? TV.green : TV.red }}>{tvMoney(pnl)}</b></span>
-                </div>
-                {list.length ? <div style={{ display: "flex", flexDirection: "column", gap: 6, paddingTop: 4 }}>
-                {list.slice().sort((a, b) => b.openT - a.openT).map((t) => {
-                  const be = tvIsBE(t), win = !be && t.pnl > 0, col = be ? TV.muted : win ? TV.green : TV.red;
-                  const chip = (txt, bg, fg) => <span style={{ background: bg, color: fg, borderRadius: 10, padding: "2px 8px", fontSize: 12, fontWeight: 600, whiteSpace: "nowrap" }}>{txt}</span>;
-                  return (
-                    <div key={t.id} onClick={(e) => { if (e.target.closest("button,select")) return; R.selTr = t; try { const k = tvBs(R.agg.start, tvBsRows(R.rows, t.openT)), k2 = tvBs(R.agg.start, tvBsRows(R.rows, t.closeT || t.openT)); R.chart.timeScale().setVisibleLogicalRange({ from: k - 40, to: Math.max(k2, k) + 30 }); } catch (er) {} rerender(); }} title="Clique pour afficher ce trade sur le graphique" style={{ display: "grid", gridTemplateColumns: "4px 44px 170px 72px 1fr auto auto 34px", alignItems: "center", gap: 10, padding: "8px 10px", border: `1px solid ${R.selTr === t ? TV.blue : TV.border}`, borderRadius: 8, background: "#fff", cursor: "pointer" }}>
-                      <span style={{ alignSelf: "stretch", borderRadius: 2, background: col }} />
-                      <b style={{ fontSize: 14 }}>#{dispNo(t)}</b>
-                      <span style={{ fontSize: 13 }}>{tvFmtTime(t.openT, R.tz, "full")}<br /><span style={{ color: TV.muted, fontSize: 12 }}>→ {tvFmtTime(t.closeT, R.tz, "full")}</span></span>
-                      {chip(t.side > 0 ? "Long" : "Short", t.side > 0 ? "rgba(41,98,255,0.12)" : "rgba(242,54,69,0.12)", t.side > 0 ? TV.blue : TV.red)}
-                      <span style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", minWidth: 0 }}>
-                        <span style={{ fontSize: 12.5, color: TV.muted }}>{t.entry.toFixed(TV_DIG)} → {t.exit.toFixed(TV_DIG)} · {t.lots.toFixed(2)} lot · {t.pips.toFixed(1)} pips</span>
-                        <TvPdPicker tr={t} addPd={addPd} delPd={delPd} />
-                      </span>
-                      {chip((t.reason === "TP" ? "TP" : t.reason === "SL" ? (be ? "BE" : "SL") : t.reason) + (t.noBE ? " (NO BE)" : ""), be ? TV.hover : win ? "rgba(8,153,129,0.12)" : "rgba(242,54,69,0.12)", col)}
-                      <span style={{ textAlign: "right", minWidth: 110 }}><b style={{ color: col, fontSize: 15 }}>{(t.r >= 0 ? "+" : "") + t.r.toFixed(2)} R</b><br /><span style={{ color: col, fontSize: 12.5 }}>{tvMoney(t.pnl)}</span></span>
-                      <button title="Supprimer ce trade (aussi de Saisie & stats)" onClick={() => delTrade(t)} style={{ border: "none", background: "transparent", cursor: "pointer", color: TV.muted, padding: 4 }}><Trash2 size={15} /></button>
-                    </div>
-                  );
-                })}
-              </div> : <div style={{ color: TV.muted, padding: 8 }}>Aucun trade fermé ce mois-ci. Choisis un autre mois dans la liste.</div>}
-              </>;
-            })()}
-            {tab === "stats" && (R.years || []).length > 0 && (
-              <table style={{ width: "100%", borderCollapse: "collapse", marginBottom: 10 }}>
-                <thead><tr style={{ color: TV.muted, textAlign: "left" }}><th>Année</th><th>Trades</th><th>Win rate</th><th>Total R</th><th>P&L</th></tr></thead>
-                <tbody>{[...R.years].sort((a, b) => a.year - b.year).map((y) => <tr key={y.year} style={{ borderTop: `1px solid ${TV.border}` }}><td><b>{y.year}</b></td><td>{y.n}</td><td>{y.n ? Math.round((y.w / y.n) * 100) + " %" : "—"}</td><td style={{ color: y.R >= 0 ? TV.green : TV.red }}>{y.R.toFixed(2)} R</td><td style={{ color: y.pnl >= 0 ? TV.green : TV.red }}>{tvMoney(y.pnl)}</td></tr>)}</tbody>
-              </table>)}
-            {tab === "stats" && (
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))", gap: 10, paddingTop: 6 }}>
-                {[["P&L net", tvMoney(gw - gl), gw - gl >= 0 ? TV.green : TV.red], ["Rendement", (((gw - gl) / cap) * 100).toFixed(2) + " %"], ["Trades", closed.length], ["Win rate", closed.length ? ((wins.length / closed.length) * 100).toFixed(1) + " %" : "—"], ["Profit factor", gl ? (gw / gl).toFixed(2) : "—"], ["Total R", closed.reduce((a, t) => a + t.r, 0).toFixed(2) + " R"], ["Gain moyen", wins.length ? tvMoney(gw / wins.length) : "—"], ["Perte moyenne", closed.length - wins.length ? tvMoney(-gl / (closed.length - wins.length)) : "—"]].map(([k, v, col]) => (
-                  <div key={k} style={{ border: `1px solid ${TV.border}`, borderRadius: 6, padding: "8px 10px" }}><div style={{ color: TV.muted, fontSize: 12 }}>{k}</div><div style={{ fontSize: 17, fontWeight: 600, color: col || TV.text }}>{v}</div></div>))}
-              </div>)}
-
-          </div>
-        )}
+        {panel && (() => {
+          const hist = [...(R.archive || []), ...closed].slice().sort((a, b) => (b.closeT || b.openT) - (a.closeT || a.openT)).slice(0, 60);
+          const plOf = (t) => (t.status === "open" ? (((t.side > 0 ? bid() : ask()) - t.entry) * t.side / TV_PIP) * TV_PIPVAL * t.lots : 0);
+          const n2 = (v) => (v >= 0 ? "" : "-") + Math.abs(v).toFixed(2); const k = { color: "#A1A1A6" };
+          const row = (key, l1, l2, val, sub, col, bar, extra) => <div key={key} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, padding: "10px 14px 10px 11px", borderBottom: "1px solid #1C1C1E", borderLeft: `3px solid ${bar || "transparent"}` }}>
+            <div style={{ minWidth: 0 }}><div style={{ fontSize: 14.5, fontWeight: 700 }}>{l1}</div><div style={{ fontSize: 12.5, color: "#A1A1A6", marginTop: 3 }}>{l2}</div>{extra}</div>
+            <div style={{ textAlign: "right", flexShrink: 0 }}><div style={{ fontSize: 16, fontWeight: 800, color: col }}>{val}</div><div style={{ fontSize: 11, color: "#A1A1A6", marginTop: 3 }}>{sub}</div></div></div>;
+          const pb = { border: "none", borderRadius: 7, padding: "4px 9px", fontSize: 11.5, fontWeight: 700, cursor: "pointer", fontFamily: "inherit", background: "#2C2C2E", color: "#F2F3F5" };
+          return <div onMouseDown={(e) => e.stopPropagation()} style={{ position: "absolute", right: 14, bottom: 56, zIndex: 30, width: 330, height: "min(640px, calc(100% - 90px))", boxSizing: "border-box", borderRadius: 46, background: "#1A1A1C", padding: 10, boxShadow: "0 24px 70px rgba(0,0,0,.45), inset 0 0 0 2px #2C2C2E", fontFamily: "Inter, -apple-system, sans-serif" }}>
+            <div style={{ position: "relative", width: "100%", height: "100%", borderRadius: 37, background: "#000", color: "#F2F3F5", overflow: "hidden", display: "flex", flexDirection: "column" }}>
+              <div style={{ position: "absolute", top: 9, left: "50%", marginLeft: -46, width: 92, height: 26, borderRadius: 99, background: "#0A0A0A" }} />
+              <div style={{ display: "flex", justifyContent: "space-between", padding: "13px 24px 0", fontSize: 13, fontWeight: 700 }}><span>{curT.slice(11, 16)}</span><button onClick={() => setPanel(false)} aria-label="Fermer le téléphone" style={{ border: "none", background: "transparent", color: "#A1A1A6", cursor: "pointer", fontSize: 14, padding: 0 }}>✕</button></div>
+              <div style={{ display: "flex", justifyContent: "center", padding: "20px 12px 10px" }}><div style={{ display: "flex", background: "#1C1C1E", borderRadius: 9, padding: 3, fontSize: 12, fontWeight: 600 }}>
+                {[["pos", "Positions"], ["hist", "Historique"], ["stats", "Stats"]].map(([id, n]) => <button key={id} onClick={() => { setTab(id); if (id === "hist") setUnseen(0); }} style={{ border: "none", cursor: "pointer", fontFamily: "inherit", fontSize: 12, fontWeight: 600, padding: "6px 12px", borderRadius: 7, background: tab === id ? "#3A3A3C" : "transparent", color: tab === id ? "#F2F3F5" : "#A1A1A6" }}>{n}</button>)}
+              </div></div>
+              <div className="tnum" style={{ padding: "2px 14px 10px", display: "grid", gridTemplateColumns: "1fr auto", gap: "5px 10px", fontSize: 12.5, borderBottom: "1px solid #1C1C1E" }}>
+                <span style={k}>Solde</span><b style={{ textAlign: "right" }}>{n2(balance())}</b>
+                <span style={k}>Équité</span><b style={{ textAlign: "right", color: upnl >= 0 ? "#4D9FFF" : "#FF5A5A" }}>{n2(balance() + upnl)}</b>
+                <span style={k}>P&L ouvert</span><b style={{ textAlign: "right", color: upnl >= 0 ? "#4D9FFF" : "#FF5A5A" }}>{n2(upnl)}</b>
+              </div>
+              <div className="tnum" style={{ flex: 1, overflowY: "auto" }}>
+                {tab === "pos" && (opened.length ? opened.map((t) => { const pl = plOf(t); return row(t.id, <>{TV_PAIR} <span style={{ color: t.side > 0 ? "#4D9FFF" : "#FF5A5A" }}>{t.side > 0 ? "buy" : "sell"} {t.lots.toFixed(2)}</span></>, `${t.entry.toFixed(TV_DIG)} → ${(t.side > 0 ? bid() : ask()).toFixed(TV_DIG)}`, t.status === "open" ? n2(pl) : "en attente", `SL ${t.sl.toFixed(TV_DIG)} · TP ${t.tp.toFixed(TV_DIG)}`, pl >= 0 ? "#4D9FFF" : "#FF5A5A", t.status === "open" ? (pl >= 0 ? "#22C55E" : "#FF5A5A") : null,
+                  <div style={{ display: "flex", gap: 6, marginTop: 7 }}>{t.status === "open" && <button style={pb} onClick={() => toBE(t)}>BE</button>}<button style={pb} onClick={() => closeOne(t)}>{t.status === "open" ? "Fermer" : "Annuler"}</button><button style={{ ...pb, color: "#FF5A5A" }} onClick={() => delTrade(t)} aria-label="Supprimer"><Trash2 size={12} /></button></div>); })
+                  : <div style={{ padding: 18, fontSize: 13, color: "#A1A1A6", textAlign: "center" }}>Aucune position</div>)}
+                {tab === "hist" && (hist.length ? hist.map((t) => { const be = tvIsBE(t); return row(t.id, <>{TV_PAIR} <span style={{ color: t.side > 0 ? "#4D9FFF" : "#FF5A5A" }}>{t.side > 0 ? "buy" : "sell"} {t.lots.toFixed(2)}</span></>, `${t.entry.toFixed(TV_DIG)} → ${t.exit.toFixed(TV_DIG)}`, n2(t.pnl || 0), `${tvFmtTime(t.closeT || t.openT, R.tz, "full")} · ${t.reason === "SL" && be ? "BE" : t.reason}`, be ? "#A1A1A6" : (t.pnl || 0) >= 0 ? "#4D9FFF" : "#FF5A5A"); })
+                  : <div style={{ padding: 18, fontSize: 13, color: "#A1A1A6", textAlign: "center" }}>Aucun trade fermé</div>)}
+                {tab === "stats" && <div style={{ padding: "6px 14px", display: "grid", gridTemplateColumns: "1fr auto", gap: "9px 10px", fontSize: 13 }}>
+                  <span style={k}>Profit</span><b style={{ textAlign: "right", color: gw - gl >= 0 ? "#4D9FFF" : "#FF5A5A" }}>{n2(gw - gl)}</b>
+                  <span style={k}>Rendement</span><b style={{ textAlign: "right" }}>{(((gw - gl) / cap) * 100).toFixed(2)} %</b>
+                  <span style={k}>Trades</span><b style={{ textAlign: "right" }}>{closed.length}</b>
+                  <span style={k}>Winrate</span><b style={{ textAlign: "right" }}>{closed.length ? ((wins.length / closed.length) * 100).toFixed(1) + " %" : "—"}</b>
+                </div>}
+              </div>
+              <div style={{ padding: "10px 12px", display: "grid", gridTemplateColumns: "1fr 1fr", gap: 7 }}>
+                <button onClick={() => order(-1)} style={{ height: 46, border: "none", borderRadius: 10, background: "#FF5A5A", color: "#fff", fontFamily: "inherit", fontSize: 13.5, fontWeight: 800, cursor: "pointer" }}>SELL {R.rows ? bid().toFixed(TV_DIG) : ""}</button>
+                <button onClick={() => order(1)} style={{ height: 46, border: "none", borderRadius: 10, background: "#4D9FFF", color: "#fff", fontFamily: "inherit", fontSize: 13.5, fontWeight: 800, cursor: "pointer" }}>BUY {R.rows ? ask().toFixed(TV_DIG) : ""}</button>
+              </div>
+              <div style={{ width: 110, height: 5, borderRadius: 99, background: "#F2F3F5", margin: "0 auto 8px" }} />
+            </div>
+          </div>;
+        })()}
       </div>
     </div>
   );
