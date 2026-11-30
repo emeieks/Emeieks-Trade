@@ -4334,7 +4334,7 @@ function Dashboard({ trades, onOpenTrade, setView, onStatusChange, initialBalanc
             <div style={{ minWidth: 0 }}>
               <div style={{ fontSize: 12, fontWeight: 800, color: funded ? C.teal : C.amber, lineHeight: 1.25 }}>{st}</div>
               <div className="tnum" style={{ fontSize: 18, fontWeight: 700, color: C.text, marginTop: 2 }}>{fmtUsd(Number(account.balance) || initialBalance).replace(".00", "")}</div>
-              <div style={{ fontSize: 11.5, color: C.textMuted, fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{pl === "mt5" ? "MetaTrader 5" : pl === "tradelocker" ? "TradeLocker" : isCF(account) ? "ClickFunded" : account.name}</div>
+              <div style={{ fontSize: 11.5, color: C.textMuted, fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{pl === "mt5" ? "MT5" : pl === "tradelocker" ? "TradeLocker" : isCF(account) ? "ClickFunded" : account.name}</div>
             </div>
           </Card>; })()}
       </div>
@@ -8951,7 +8951,52 @@ function EcoCalendar() {
   );
 }
 
-function AccountCard({ acc, accounts, activeAccountId, onSwitchAccount, onSaveAccounts }) {
+/* connexion d'UN compte précis, avec ses propres identifiants — lecture seule */
+function AccConnect({ acc, trades, onImport }) {
+  const cr = acc.creds || {}; const tl = acc.platform === "tradelocker";
+  const mk = "tjp_conn_" + acc.id; const g = () => { try { return JSON.parse(localStorage.getItem(mk) || "null"); } catch (e) { return null; } };
+  const [info, setInfo] = useState(g); const [pw, setPw] = useState(""); const [busy, setBusy] = useState(false); const [st, setSt] = useState("");
+  const tlOn = tl && info && tlApiGet().owner === acc.id && tlApiGet().refresh;
+  const on = tl ? !!tlOn : !!info;
+  const save = (o) => { try { localStorage.setItem(mk, JSON.stringify(o)); } catch (e) {} setInfo(o); };
+  const missing = tl ? (!cr.email || !cr.server) : (!cr.login || !cr.server);
+  const connect = async () => { setBusy(true); setSt(""); try {
+    if (tl) {
+      const env = cr.env === "demo" ? "demo" : "live"; const base = `https://${env}.tradelocker.com/backend-api`;
+      const r = await fetch(base + "/auth/jwt/token", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: cr.email.trim(), password: pw, server: cr.server.trim() }) });
+      if (!r.ok) throw new Error(r.status === 401 ? "identifiants incorrects (essaie Démo/Live)" : `${r.status}`);
+      const j = await r.json(); tlApiSet({ env, email: cr.email.trim(), server: cr.server.trim(), token: j.accessToken, refresh: j.refreshToken, owner: acc.id }); setPw("");
+      const a = await tlFetch("/auth/jwt/all-accounts"); const list = (a.accounts || []).map((x) => ({ id: x.id, accNum: x.accNum, name: x.name || x.id, bal: x.accountBalance }));
+      const want = String(cr.accNum || "").trim(); const hit = want ? list.find((x) => String(x.id) === want || String(x.accNum) === want) : list[0];
+      if (!hit) throw new Error(`compte ${want} introuvable (${list.map((x) => x.id).join(", ")})`);
+      tlApiSet({ ...tlApiGet(), accs: list, accId: hit.id, accNum: hit.accNum, auto: true }); save({ id: hit.id, at: Date.now() });
+      setSt("Lecture de l'historique…"); setSt(await tlSyncCore(hit, trades, setSt));
+    } else {
+      const r = await fetch(`${SUPABASE_URL}/functions/v1/mt5-sync`, { method: "POST", headers: { "Content-Type": "application/json", apikey: SUPABASE_KEY, Authorization: "Bearer " + SUPABASE_KEY }, body: JSON.stringify({ login: String(cr.login).trim(), server: String(cr.server).trim(), password: pw || undefined, days: 180 }) });
+      const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || "erreur " + r.status); setPw("");
+      save({ login: cr.login, at: Date.now(), balance: j.info?.balance });
+      const tr = mt5DealsToTrades(j.deals).map((t) => ({ ...t, accountId: acc.id })); if (onImport && tr.length) onImport(tr); setSt(`${tr.length} positions lues ✓`);
+    }
+    window.dispatchEvent(new Event("tjp-saved"));
+  } catch (e) { setSt(e instanceof TypeError ? (tl ? "Connexion bloquée par le navigateur." : "Fonction mt5-sync introuvable dans Supabase.") : "Erreur : " + e.message); } setBusy(false); };
+  const off = () => { try { localStorage.removeItem(mk); } catch (e) {} if (tl && tlApiGet().owner === acc.id) tlApiSet({}); setInfo(null); setSt(""); };
+  const fld = { flex: 1, minWidth: 0, padding: "10px 12px", fontSize: 14, borderRadius: 9, border: `1px solid ${C.border}`, background: C.card, color: C.text, fontFamily: "inherit" };
+  return <div style={{ padding: "0 14px 12px", display: "flex", flexDirection: "column", gap: 8 }}>
+    {on ? <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+      <span style={{ display: "inline-flex", alignItems: "center", gap: 7, fontSize: 12.5, fontWeight: 700, color: "#22C55E", flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}><span style={{ width: 8, height: 8, borderRadius: 99, background: "#22C55E", flexShrink: 0 }} />Connecté · {tl ? (info.id || cr.accNum) : cr.login}</span>
+      <button disabled={busy} onClick={connect} style={{ ...btn.ghost, fontSize: 12, padding: "6px 12px", display: tl ? "none" : undefined }}>{busy ? "…" : "Synchro"}</button>
+      {tl && <button disabled={busy} onClick={async () => { setBusy(true); try { const a = (tlApiGet().accs || []).find((x) => String(x.id) === String(tlApiGet().accId)); if (a) setSt(await tlSyncCore(a, trades, setSt)); } catch (e) { setSt("Erreur : " + e.message); } setBusy(false); }} style={{ ...btn.ghost, fontSize: 12, padding: "6px 12px" }}>{busy ? "…" : "Synchro"}</button>}
+      <button onClick={off} style={{ ...btn.ghost, fontSize: 12, padding: "6px 12px", color: C.textMuted }}>Déconnecter</button>
+    </div>
+    : missing ? <div style={{ fontSize: 12, color: C.textMuted }}>{tl ? "Ajoute l'email et le serveur (crayon) pour connecter." : "Ajoute le login et le serveur MT5 (crayon) pour connecter."}</div>
+    : <div style={{ display: "flex", gap: 8 }}>
+      <input value={pw} onChange={(e) => setPw(e.target.value)} type="password" placeholder={tl ? "Mot de passe TradeLocker" : "Mot de passe investisseur"} autoComplete="off" style={fld} />
+      <button disabled={busy || !pw} onClick={connect} style={{ ...btn.primary, fontSize: 13, padding: "10px 16px", opacity: busy || !pw ? 0.5 : 1 }}>{busy ? "…" : "Connecter"}</button>
+    </div>}
+    {st && <div style={{ fontSize: 12, color: st.includes("✓") ? C.teal : st.startsWith("Erreur") ? C.amber : C.textMuted }}>{st}</div>}
+  </div>;
+}
+function AccountCard({ acc, trades, onImport, accounts, activeAccountId, onSwitchAccount, onSaveAccounts }) {
   const typeColors = { real: C.teal, demo: C.purple, challenge: C.amber };
   const typeLabels = { real: "Réel", demo: "Démo", challenge: "Challenge" };
   const isActive = acc.id === activeAccountId;
@@ -9000,6 +9045,7 @@ function AccountCard({ acc, accounts, activeAccountId, onSwitchAccount, onSaveAc
             : <button onClick={() => setConfirmDel(true)} style={{ ...btn.icon, padding: "5px", color: C.red, borderColor: "transparent" }}><X size={13} /></button>}
         </div>
       </div>
+      {!editing && (acc.platform === "tradelocker" || acc.platform === "mt5") && <AccConnect acc={acc} trades={trades} onImport={onImport} />}
       {editing && (
         <div style={{ padding: "12px 14px", borderTop: `1px solid ${C.border}`, background: C.bg, display: "flex", flexDirection: "column", gap: 8 }}>
           <div style={{ display: "flex", gap: 6, marginBottom: 4 }}>
@@ -9021,18 +9067,17 @@ function AccountCard({ acc, accounts, activeAccountId, onSwitchAccount, onSaveAc
             <input value={editBroker} onChange={e => setEditBroker(e.target.value)} placeholder="Propfirm / broker" style={{ ...inputStyle, fontSize: 12, flex: 1 }} />
           </div>
           <div style={{ fontSize: 11.5, fontWeight: 700, color: C.textSecondary, marginTop: 4 }}>Plateforme</div>
-          <div style={{ display: "flex", gap: 6 }}>{[["tradelocker", "TradeLocker", <TlLogo size={18} />], ["mt5", "MetaTrader 5", <Mt5Logo size={18} />], ["", "Autre", null]].map(([v, l, lg]) => <button key={l} type="button" onClick={() => setPlat(v)} style={{ flex: 1, display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 7, padding: "8px 6px", borderRadius: 9, border: `1.5px solid ${plat === v ? C.purple : C.border}`, background: plat === v ? C.purpleDim : "transparent", color: plat === v ? C.text : C.textMuted, fontSize: 12, fontWeight: 700, cursor: "pointer", fontFamily: "inherit" }}>{lg}{l}</button>)}</div>
+          <div style={{ display: "flex", gap: 6 }}>{[["tradelocker", "TradeLocker", <TlLogo size={18} />], ["mt5", "MT5", <Mt5Logo size={18} />], ["", "Autre", null]].map(([v, l, lg]) => <button key={l} type="button" onClick={() => setPlat(v)} style={{ flex: 1, display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 7, padding: "8px 6px", borderRadius: 9, border: `1.5px solid ${plat === v ? C.purple : C.border}`, background: plat === v ? C.purpleDim : "transparent", color: plat === v ? C.text : C.textMuted, fontSize: 12, fontWeight: 700, cursor: "pointer", fontFamily: "inherit" }}>{lg}{l}</button>)}</div>
           {plat === "tradelocker" && <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-            <input value={cr.email || ""} onChange={(e) => setCr({ ...cr, email: e.target.value })} placeholder="Email TradeLocker" autoComplete="off" style={{ ...inputStyle, fontSize: 12 }} />
-            <input value={cr.server || ""} onChange={(e) => setCr({ ...cr, server: e.target.value })} placeholder="Serveur (ex. ClickFunded)" style={{ ...inputStyle, fontSize: 12 }} />
-            <input value={cr.accNum || ""} onChange={(e) => setCr({ ...cr, accNum: e.target.value })} placeholder="N° de compte" style={{ ...inputStyle, fontSize: 12 }} />
+            <textarea rows={2} placeholder="Colle ici les infos du compte TradeLocker" onChange={(e) => { const t = e.target.value; const id = t.match(/Account\s*ID\s*[:：]?\s*(\d+)/i)?.[1]; const sv = t.match(/Server(?:\s*\/\s*Brand\s*ID)?\s*[:：]\s*([^\s\n]+)/i)?.[1]; if (id || sv) { setCr({ ...cr, ...(id ? { accNum: id } : {}), ...(sv ? { server: sv } : {}) }); e.target.value = ""; } }} style={{ ...inputStyle, fontSize: 13, gridColumn: "1 / -1", width: "100%", boxSizing: "border-box", resize: "none", fontFamily: "inherit" }} />
+            <input value={cr.email || ""} onChange={(e) => setCr({ ...cr, email: e.target.value })} placeholder="Email TradeLocker" type="email" autoCapitalize="none" autoComplete="off" style={{ ...inputStyle, fontSize: 14, gridColumn: "1 / -1", width: "100%", boxSizing: "border-box" }} />
+            <input value={cr.server || ""} onChange={(e) => setCr({ ...cr, server: e.target.value })} placeholder="Serveur (ex. CLICK)" style={{ ...inputStyle, fontSize: 12 }} />
+            <input value={cr.accNum || ""} onChange={(e) => setCr({ ...cr, accNum: e.target.value })} placeholder="Account ID" inputMode="numeric" style={{ ...inputStyle, fontSize: 12 }} />
             <select value={cr.env || "live"} onChange={(e) => setCr({ ...cr, env: e.target.value })} style={{ ...inputStyle, fontSize: 12 }}><option value="live">Live</option><option value="demo">Démo</option></select>
           </div>}
           {plat === "mt5" && <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
             <input value={cr.login || ""} onChange={(e) => setCr({ ...cr, login: e.target.value })} placeholder="Login MT5" inputMode="numeric" style={{ ...inputStyle, fontSize: 12 }} />
             <input value={cr.server || ""} onChange={(e) => setCr({ ...cr, server: e.target.value })} placeholder="Serveur MT5" style={{ ...inputStyle, fontSize: 12 }} />
-            <input value={cr.metaId || ""} onChange={(e) => setCr({ ...cr, metaId: e.target.value })} placeholder="ID compte MetaApi" style={{ ...inputStyle, fontSize: 12 }} />
-            <input value={secret} onChange={(e) => setSecret(e.target.value)} type="password" placeholder="Jeton MetaApi (reste sur cet appareil)" autoComplete="off" style={{ ...inputStyle, fontSize: 12 }} />
           </div>}
           {editType === "challenge" && <ChallengeFields v={editCh} set={setEditCh} />}
           <div style={{ display: "flex", gap: 8 }}>
@@ -9118,17 +9163,8 @@ function SettingsPage({ settings, setSettings, accounts, activeAccountId, onSave
 
 
       <SettingsSection title="Comptes" icon={Wallet}>
-        {(accounts || []).map((a) => <AccountCard key={a.id} acc={a} accounts={accounts} activeAccountId={activeAccountId || accounts?.[0]?.id} onSwitchAccount={onSwitchAccount} onSaveAccounts={onSaveAccounts} />)}
+        {(accounts || []).map((a) => <AccountCard key={a.id} acc={a} trades={trades} onImport={onImport} accounts={accounts} activeAccountId={activeAccountId || accounts?.[0]?.id} onSwitchAccount={onSwitchAccount} onSaveAccounts={onSaveAccounts} />)}
         <AddAccountForm accounts={accounts || []} onSaveAccounts={onSaveAccounts} />
-        <div style={{ height: 1, background: C.border, margin: "18px 0 16px" }} />
-        <TlApiSync trades={trades} />
-        <div style={{ height: 1, background: C.border, margin: "16px 0" }} />
-        <Mt5Sync onImport={onImport} />
-        {onImport && <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 12, marginTop: 16 }}>
-          <div style={{ padding: 14, borderRadius: 14, border: `1px solid ${C.border}`, background: C.card }}><div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 10 }}><TlLogo size={22} /><b style={{ fontSize: 14 }}>Importer une capture</b></div>
-            <TlShotImport trades={trades} onImport={onImport} accountId={activeAccountId || accounts?.[0]?.id || null} balance={(accounts || []).find((a) => a.id === activeAccountId)?.balance} /></div>
-          <div style={{ padding: 14, borderRadius: 14, border: `1px solid ${C.border}`, background: C.card }}><TlOrdersImport trades={trades} /></div>
-        </div>}
       </SettingsSection>
 
       <div ref={cfRef}><SettingsSection title="Conditions du challenge" icon={Trophy}>
