@@ -8491,8 +8491,8 @@ const TL_API_KEY = "tjp_tl_api";
 const tlApiGet = () => { try { return JSON.parse(localStorage.getItem(TL_API_KEY) || "{}"); } catch (e) { return {}; } };
 const tlApiSet = (o) => { try { localStorage.setItem(TL_API_KEY, JSON.stringify(o)); } catch (e) {} };
 /* LECTURE SEULE : seules les requêtes GET sont permises vers le compte (aucun ordre ne peut être passé, modifié ou fermé) */
-async function tlFetch(path, opt = {}) { if (opt.method && opt.method.toUpperCase() !== "GET") throw new Error("lecture seule : requête bloquée"); if (!/^\/(auth\/jwt\/all-accounts|trade\/config|trade\/accounts\/\d+\/(ordersHistory|positions|state|orders))/.test(path)) throw new Error("lecture seule : chemin non autorisé"); const c = tlApiGet(); const base = `https://${c.env === "demo" ? "demo" : "live"}.tradelocker.com/backend-api`;
-  const r = await fetch(base + path, { ...opt, headers: { "Content-Type": "application/json", ...(c.token ? { Authorization: "Bearer " + c.token } : {}), ...(c.accNum ? { accNum: String(c.accNum) } : {}), ...(opt.headers || {}) } });
+async function tlFetch(path, opt = {}) { if (opt.method && opt.method.toUpperCase() !== "GET") throw new Error("lecture seule : requête bloquée"); if (!/^\/(auth\/jwt\/all-accounts|trade\/config|trade\/accounts\/\d+\/(ordersHistory|positions|state|orders|instruments))/.test(path)) throw new Error("lecture seule : chemin non autorisé"); const c = tlApiGet(); const base = `https://${c.env === "demo" ? "demo" : "live"}.tradelocker.com/backend-api`;
+  let r; try { r = await fetch(base + path, { ...opt, headers: { "Content-Type": "application/json", ...(c.token ? { Authorization: "Bearer " + c.token } : {}), ...(c.accNum ? { accNum: String(c.accNum) } : {}), ...(opt.headers || {}) } }); } catch (e) { if ((opt._n || 0) < 4) { await new Promise((ok) => setTimeout(ok, 3000 * 2 ** (opt._n || 0))); return tlFetch(path, { ...opt, _n: (opt._n || 0) + 1 }); } throw new Error("TradeLocker ne répond pas (trop de requêtes ?) : réessaie dans 1 minute"); }
   if (r.status === 401 && c.refresh && !opt._retry) { const rr = await fetch(base + "/auth/jwt/refresh", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ refreshToken: c.refresh }) });
     if (rr.ok) { const j = await rr.json(); tlApiSet({ ...c, token: j.accessToken, refresh: j.refreshToken || c.refresh }); return tlFetch(path, { ...opt, _retry: true }); } }
   if (r.status === 429 && (opt._n || 0) < 5) { const w = Math.min(20, Number(r.headers.get("retry-after")) || 2 * 2 ** (opt._n || 0)); await new Promise((ok) => setTimeout(ok, w * 1000)); return tlFetch(path, { ...opt, _n: (opt._n || 0) + 1 }); }
@@ -8567,15 +8567,32 @@ function Mt5Sync({ onImport }) {
   </div>;
 }
 function TlLogo({ size = 40 }) { return <svg width={size} height={size} viewBox="0 0 447 447" style={{ flexShrink: 0, display: "block", borderRadius: size * 0.24 }} aria-label="TradeLocker"><rect width="447" height="447" fill="#000" /><path fill="#fff" d="M82 82h283v70h-42v-28H124v28H82zM82 295h42v28h199v-28h42v70H82z" /></svg>; }
-async function tlSyncCore(a, trades, setSt = () => {}, months = 3) {
+/* ordres remplis → trades (une position = un trade) */
+function tlOrdersToTrades(cols, rows, instr, bal) {
+  const ix = (k) => cols.findIndex((c) => String(c).toLowerCase() === k.toLowerCase()); const g = (r, k) => (Array.isArray(r) ? r[ix(k)] : r[k]);
+  const by = {}; rows.forEach((r) => { if (String(g(r, "status") || "").toLowerCase() !== "filled") return; const pos = String(g(r, "positionId") ?? ""); if (!pos || pos === "0") return;
+    (by[pos] = by[pos] || []).push({ side: String(g(r, "side") || "").toLowerCase(), q: Number(g(r, "filledQty") || g(r, "qty")) || 0, px: Number(g(r, "avgPrice") || g(r, "price")) || 0, t: Number(g(r, "lastModified") || g(r, "createdDate")) || 0, ins: String(g(r, "tradableInstrumentId") ?? ""), sl: Number(g(r, "stopLoss")) || null, tp: Number(g(r, "takeProfit")) || null }); });
+  return Object.entries(by).map(([pos, L]) => { L.sort((a, b) => a.t - b.t); const e = L[0]; const outs = L.slice(1).filter((o) => o.side !== e.side);
+    const pair = String(instr[e.ins] || e.ins).toUpperCase().replace(/[^A-Z0-9]/g, "").replace(/\.?(PRO|RAW|ECN|M)$/, ""); const dir = e.side === "buy" ? "long" : "short";
+    const lots = L.filter((o) => o.side === e.side).reduce((a, o) => a + o.q, 0); const oq = outs.reduce((a, o) => a + o.q, 0);
+    const ex = oq ? outs.reduce((a, o) => a + o.px * o.q, 0) / oq : null; const last = outs[outs.length - 1];
+    let pnl = null; if (ex != null) { try { const sp = specOf(pair); pnl = Math.round(((ex - e.px) * (dir === "long" ? 1 : -1) / sp.pip) * calcPvOf(pair) * lots * 100) / 100; } catch (er) {} }
+    const risk = (bal || 50000) * 0.01; const R = pnl == null ? null : Math.round((pnl / risk) * 100) / 100;
+    return { id: "tl_" + pos, pair, direction: dir, entryTime: new Date(e.t).toISOString(), exitTime: last ? new Date(last.t).toISOString() : null, entryPrice: e.px, exitPrice: ex, stopLoss: e.sl, takeProfit: e.tp, positionSize: Math.round(lots * 100) / 100,
+      riskUsd: risk, resultUsd: pnl, resultR: R, resultRManual: true, status: ex == null ? "open" : pnl != null && Math.abs(R) < 0.05 ? "breakeven" : "closed", tags: [], notes: "", rules: { source: "tradelocker" } }; });
+}
+async function tlSyncCore(a, trades, setSt = () => {}, months = 3, onImport = null, acc = null) {
   const cfg = await tlFetch("/trade/config"); const cols = (cfg.d?.ordersHistoryConfig?.columns || []).map((x) => x.id ?? x);
   const n = Math.max(1, Math.round(months * 2)); const rows = []; const now = Date.now();
   for (let i = 0; i < n; i++) { const to = now - i * 15 * 864e5, from = to - 15 * 864e5; setSt(`Lecture de l'historique… ${i + 1}/${n}`); const h = await tlFetch(`/trade/accounts/${a.id}/ordersHistory?from=${from}&to=${to}`); rows.push(...(h.d?.ordersHistory || h.ordersHistory || [])); await new Promise((r) => setTimeout(r, 1500)); }
+  let added = 0; if (onImport) { let instr = {}; try { const ins = await tlFetch(`/trade/accounts/${a.id}/instruments`); (ins.d?.instruments || []).forEach((x) => { instr[String(x.tradableInstrumentId)] = x.name; }); } catch (e) {}
+    const have = new Set((trades || []).map((t) => t.id)); const nt = tlOrdersToTrades(cols, rows, instr, acc?.balance).filter((t) => !have.has(t.id)).map((t) => ({ ...t, accountId: acc?.id ?? null }));
+    if (nt.length) { onImport(nt); added = nt.length; } }
   const m = tlOrdersToMap(cols, rows); let ex = 0;
   for (const [k, v] of Object.entries(m)) { const t = (trades || []).find((x) => x.id === "tl_" + k); if (t && v.exitT && !t.exitTime) { window.dispatchEvent(new CustomEvent("tjp-patch-trade", { detail: { id: t.id, patch: { exitTime: new Date(v.exitT).toISOString() } } })); ex++; } }
   window.dispatchEvent(new CustomEvent("tjp-initial-sl", { detail: m }));
   tlApiSet({ ...tlApiGet(), lastSync: Date.now() });
-  return `${rows.length} ordres lus · ${Object.keys(m).length} positions${ex ? ` · ${ex} heures de sortie ajoutées` : ""} ✓`;
+  return `${rows.length} ordres lus · ${Object.keys(m).length} positions${added ? ` · ${added} trades ajoutés` : ""}${ex ? ` · ${ex} heures de sortie ajoutées` : ""} ✓`;
 }
 /* garder la session TradeLocker ouverte : on renouvelle le jeton à l'ouverture puis toutes les 20 min (aucun mot de passe stocké) */
 async function tlKeepAlive() { const c = tlApiGet(); if (!c.refresh) return; const base = `https://${c.env === "demo" ? "demo" : "live"}.tradelocker.com/backend-api`;
@@ -8971,7 +8988,7 @@ function AccConnect({ acc, trades, onImport }) {
       const want = String(cr.accNum || "").trim(); const hit = want ? list.find((x) => String(x.id) === want || String(x.accNum) === want) : list[0];
       if (!hit) throw new Error(`compte ${want} introuvable (${list.map((x) => x.id).join(", ")})`);
       tlApiSet({ ...tlApiGet(), accs: list, accId: hit.id, accNum: hit.accNum, auto: true }); save({ id: hit.id, at: Date.now() });
-      setSt("Lecture de l'historique…"); setSt(await tlSyncCore(hit, trades, setSt));
+      setSt("Lecture de l'historique…"); setSt(await tlSyncCore(hit, trades, setSt, 3, onImport, acc));
     } else {
       const r = await fetch(`${SUPABASE_URL}/functions/v1/mt5-sync`, { method: "POST", headers: { "Content-Type": "application/json", apikey: SUPABASE_KEY, Authorization: "Bearer " + SUPABASE_KEY }, body: JSON.stringify({ login: String(cr.login).trim(), server: String(cr.server).trim(), password: pw || undefined, days: 180 }) });
       const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || "erreur " + r.status); setPw("");
@@ -8986,7 +9003,7 @@ function AccConnect({ acc, trades, onImport }) {
     {on ? <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
       <span style={{ display: "inline-flex", alignItems: "center", gap: 7, fontSize: 12.5, fontWeight: 700, color: "#22C55E", flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}><span style={{ width: 8, height: 8, borderRadius: 99, background: "#22C55E", flexShrink: 0 }} />Connecté · {tl ? (info.id || cr.accNum) : cr.login}</span>
       <button disabled={busy} onClick={connect} style={{ ...btn.ghost, fontSize: 12, padding: "6px 12px", display: tl ? "none" : undefined }}>{busy ? "…" : "Synchro"}</button>
-      {tl && <button disabled={busy} onClick={async () => { setBusy(true); try { const a = (tlApiGet().accs || []).find((x) => String(x.id) === String(tlApiGet().accId)); if (a) setSt(await tlSyncCore(a, trades, setSt)); } catch (e) { setSt("Erreur : " + e.message); } setBusy(false); }} style={{ ...btn.ghost, fontSize: 12, padding: "6px 12px" }}>{busy ? "…" : "Synchro"}</button>}
+      {tl && <button disabled={busy} onClick={async () => { setBusy(true); try { const a = (tlApiGet().accs || []).find((x) => String(x.id) === String(tlApiGet().accId)); if (a) setSt(await tlSyncCore(a, trades, setSt, 3, onImport, acc)); } catch (e) { setSt("Erreur : " + e.message); } setBusy(false); }} style={{ ...btn.ghost, fontSize: 12, padding: "6px 12px" }}>{busy ? "…" : "Synchro"}</button>}
       <button onClick={off} style={{ ...btn.ghost, fontSize: 12, padding: "6px 12px", color: C.textMuted }}>Déconnecter</button>
     </div>
     : missing ? <div style={{ fontSize: 12, color: C.textMuted }}>{tl ? "Ajoute l'email et le serveur (crayon) pour connecter." : "Ajoute le login et le serveur MT5 (crayon) pour connecter."}</div>
