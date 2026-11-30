@@ -8582,8 +8582,7 @@ async function tlKeepAlive() { const c = tlApiGet(); if (!c.refresh) return; con
   try { const rr = await fetch(base + "/auth/jwt/refresh", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ refreshToken: c.refresh }) }); if (rr.ok) { const j = await rr.json(); tlApiSet({ ...tlApiGet(), token: j.accessToken, refresh: j.refreshToken || c.refresh, alive: Date.now() }); } } catch (e) {} }
 function useTlKeepAlive() { useEffect(() => { tlKeepAlive(); const t = setInterval(tlKeepAlive, 20 * 60e3); const v = () => { if (document.visibilityState === "visible") tlKeepAlive(); }; document.addEventListener("visibilitychange", v); return () => { clearInterval(t); document.removeEventListener("visibilitychange", v); }; }, []); }
 /* synchro automatique à l'ouverture (au plus une fois par heure), toujours en lecture seule */
-function useTlAutoSync(trades) { useTlKeepAlive(); useEffect(() => { const c = tlApiGet(); if (!c.auto || !c.token || !c.accId || !(c.accs || []).length) return; if (Date.now() - (c.lastSync || 0) < 3600e3) return;
-  const a = c.accs.find((x) => String(x.id) === String(c.accId)); if (!a) return; const t = setTimeout(() => { tlSyncCore(a, trades, () => {}, 1).then(() => window.dispatchEvent(new Event("tjp-saved"))).catch(() => {}); }, 4000); return () => clearTimeout(t); }, [trades.length > 0]); }
+function useTlAutoSync() { useTlKeepAlive(); } /* pas de synchro auto : seulement à la connexion et au bouton Synchro */
 function TlApiSync({ trades }) {
   const c0 = tlApiGet(); const [env, setEnv] = useState(c0.env || "live"); const [email, setEmail] = useState(c0.email || ""); const [pw, setPw] = useState(""); const [server, setServer] = useState(c0.server || "");
   const [accs, setAccs] = useState(c0.accs || null); const [acc, setAcc] = useState(c0.accId || ""); const [st, setSt] = useState(""); const [busy, setBusy] = useState(false);
