@@ -8495,6 +8495,8 @@ async function tlFetch(path, opt = {}) { if (opt.method && opt.method.toUpperCas
   const r = await fetch(base + path, { ...opt, headers: { "Content-Type": "application/json", ...(c.token ? { Authorization: "Bearer " + c.token } : {}), ...(c.accNum ? { accNum: String(c.accNum) } : {}), ...(opt.headers || {}) } });
   if (r.status === 401 && c.refresh && !opt._retry) { const rr = await fetch(base + "/auth/jwt/refresh", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ refreshToken: c.refresh }) });
     if (rr.ok) { const j = await rr.json(); tlApiSet({ ...c, token: j.accessToken, refresh: j.refreshToken || c.refresh }); return tlFetch(path, { ...opt, _retry: true }); } }
+  if (r.status === 429 && (opt._n || 0) < 5) { const w = Math.min(20, Number(r.headers.get("retry-after")) || 2 * 2 ** (opt._n || 0)); await new Promise((ok) => setTimeout(ok, w * 1000)); return tlFetch(path, { ...opt, _n: (opt._n || 0) + 1 }); }
+  if (r.status === 429) throw new Error("TradeLocker limite les requêtes : réessaie dans 1 minute");
   if (!r.ok) throw new Error(`TradeLocker ${r.status} : ${(await r.text()).slice(0, 160)}`); return r.json(); }
 /* lignes d'ordres -> par position : 1er SL / TP placés (crochets de l'ordre d'ouverture ou ordres stop / limit), dernier SL, heure de sortie */
 function tlOrdersToMap(cols, rows) {
@@ -8565,10 +8567,10 @@ function Mt5Sync({ onImport }) {
   </div>;
 }
 function TlLogo({ size = 40 }) { return <svg width={size} height={size} viewBox="0 0 447 447" style={{ flexShrink: 0, display: "block", borderRadius: size * 0.24 }} aria-label="TradeLocker"><rect width="447" height="447" fill="#000" /><path fill="#fff" d="M82 82h283v70h-42v-28H124v28H82zM82 295h42v28h199v-28h42v70H82z" /></svg>; }
-async function tlSyncCore(a, trades, setSt = () => {}, months = 6) {
+async function tlSyncCore(a, trades, setSt = () => {}, months = 3) {
   const cfg = await tlFetch("/trade/config"); const cols = (cfg.d?.ordersHistoryConfig?.columns || []).map((x) => x.id ?? x);
   const n = Math.max(1, Math.round(months * 2)); const rows = []; const now = Date.now();
-  for (let i = 0; i < n; i++) { const to = now - i * 15 * 864e5, from = to - 15 * 864e5; setSt(`Lecture de l'historique… ${i + 1}/${n}`); const h = await tlFetch(`/trade/accounts/${a.id}/ordersHistory?from=${from}&to=${to}`); rows.push(...(h.d?.ordersHistory || h.ordersHistory || [])); await new Promise((r) => setTimeout(r, 600)); }
+  for (let i = 0; i < n; i++) { const to = now - i * 15 * 864e5, from = to - 15 * 864e5; setSt(`Lecture de l'historique… ${i + 1}/${n}`); const h = await tlFetch(`/trade/accounts/${a.id}/ordersHistory?from=${from}&to=${to}`); rows.push(...(h.d?.ordersHistory || h.ordersHistory || [])); await new Promise((r) => setTimeout(r, 1500)); }
   const m = tlOrdersToMap(cols, rows); let ex = 0;
   for (const [k, v] of Object.entries(m)) { const t = (trades || []).find((x) => x.id === "tl_" + k); if (t && v.exitT && !t.exitTime) { window.dispatchEvent(new CustomEvent("tjp-patch-trade", { detail: { id: t.id, patch: { exitTime: new Date(v.exitT).toISOString() } } })); ex++; } }
   window.dispatchEvent(new CustomEvent("tjp-initial-sl", { detail: m }));
