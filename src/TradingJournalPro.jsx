@@ -4137,19 +4137,7 @@ function TopBar({ title, isDark, onToggleTheme, onCalendar, onCoach, accounts, a
           </div>
         )}
 
-        {/* Cumuler tous les comptes */}
-        {setCumulMode && accounts.length > 1 && (
-          <button onClick={() => setCumulMode(v => !v)} style={{
-            ...btn.icon,
-            background: cumulMode ? C.purpleDim : C.sidebarHover,
-            borderColor: cumulMode ? C.purple : C.sidebarBorder,
-            fontSize: 10, fontWeight: 700, padding: "6px 8px", letterSpacing: 0.3,
-            color: cumulMode ? C.purpleBright : C.sidebarTextDim,
-            minWidth: 44,
-          }} title="Cumuler tous les comptes">
-            ∑
-          </button>
-        )}
+
 
         {/* Sync manuel */}
         {onRefresh && (
@@ -4398,7 +4386,8 @@ function Dashboard({ trades, onOpenTrade, setView, onStatusChange, initialBalanc
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 10, marginBottom: 14 }}>
         {[["Profit factor", pfTxt, pfV >= 1 ? C.teal : C.red],
           ["R moyen", fmtR(stats.avgRR), stats.avgRR >= 0 ? C.teal : C.red],
-          ["Série en cours", streak.n ? `${streak.n} ${streak.w ? "W" : "L"}` : "—", streak.w ? C.teal : streak.n ? C.red : C.text]].map(([l, v, col]) => (
+          ["Série en cours", streak.n ? `${streak.n} ${streak.w ? "W" : "L"}` : "—", streak.w ? C.teal : streak.n ? C.red : C.text],
+          ["% gagnés", stats.closed.length ? Math.round(stats.closed.filter((t) => (t.resultR || 0) > 0).length / stats.closed.length * 100) + " %" : "—", C.text]].map(([l, v, col]) => (
           <div key={l} style={{ padding: "10px 18px", borderRadius: 12, background: C.card, border: `1px solid ${C.border}`, display: "flex", alignItems: "baseline", justifyContent: "center", gap: 10 }}>
             <span style={{ fontSize: 13, color: C.textSecondary, fontWeight: 700 }}>{l}</span>
             <span className="tnum" style={{ fontSize: 20, fontWeight: 700, color: col, letterSpacing: -0.4 }}>{v}</span>
@@ -4770,7 +4759,7 @@ function QuickTradeModal({ trade, onClose, onPatch, onOpenFull, appSettings }) {
   };
   const big = (on, col) => ({ flex: 1, padding: "11px 6px", borderRadius: 12, border: `1.5px solid ${on ? col : C.border}`, background: on ? `${col}1A` : "transparent", color: on ? col : C.textMuted, fontSize: 14, fontWeight: 600, cursor: "pointer" });
   const inp = { ...inputStyle, padding: "10px 11px", fontSize: 15 };
-  return (
+  return createPortal(
     <div onClick={onClose} className="qtm-ov" style={{ position: "fixed", inset: 0, zIndex: 1500, background: "rgba(0,0,0,.6)", display: "flex", alignItems: "center", justifyContent: "center", padding: "calc(12px + env(safe-area-inset-top, 0px)) 12px calc(12px + env(safe-area-inset-bottom, 0px))", overflow: "hidden", touchAction: "none" }}>
       <div onClick={(e) => e.stopPropagation()} className="qtm-box" style={{ width: "100%", maxWidth: 560, maxHeight: "calc(100dvh - 24px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px))", overflowY: "auto", WebkitOverflowScrolling: "touch", overscrollBehavior: "contain", touchAction: "pan-y", paddingBottom: "calc(18px + env(safe-area-inset-bottom, 0px))", background: C.card, border: `1px solid ${C.border}`, borderRadius: 18, padding: 18, display: "flex", flexDirection: "column", gap: 14 }}>
         <div>
@@ -4848,7 +4837,7 @@ function QuickTradeModal({ trade, onClose, onPatch, onOpenFull, appSettings }) {
         </div>
       </div>
     </div>
-  );
+  , document.body);
 }
 
 function TradeRow({ t, onOpen }) {
@@ -5008,7 +4997,7 @@ function BrokerTradeCard({ t, onOpen, isLast }) {
           <span style={{ fontSize: 10.5, fontWeight: 800, letterSpacing: 0.3, padding: "2px 6px", borderRadius: 5, color: SIDE_COL[t.direction] || SIDE_COL.long, background: (SIDE_COL[t.direction] || SIDE_COL.long) + "24" }}>{t.direction === "long" ? "LONG" : "SHORT"}</span>
         </div>
         <div className="tnum" style={{ fontSize: 12.5, color: C.textMuted, marginTop: 3, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-          {t.positionSize != null && <><b style={{ color: C.text, fontWeight: 600 }}>{fpx(Number(t.positionSize).toFixed(2))}</b> lot{Number(t.positionSize) > 1 ? "s" : ""} · </>}<span style={{ display: "inline-flex", alignItems: "center", gap: 5, verticalAlign: "-3px" }}><SessionFlag name={KZ_TO_SESS[V.kz] || "Hors session"} size={14} />{V.kz}</span>
+          {t.positionSize != null && <><b style={{ color: C.text, fontWeight: 600 }}>{fpx(Number(t.positionSize).toFixed(2))}</b> lot{Number(t.positionSize) > 1 ? "s" : ""} · </>}<span style={{ display: "inline-flex", alignItems: "center", gap: 5, verticalAlign: "-3px" }}><SessionFlag name={KZ_TO_SESS[V.kz] ? V.kz : /→|pause|après|week/i.test(V.kz) ? V.kz : "Hors session"} size={14} />{V.kz}</span>
           {V.pds.length > 0 && <span className="desktop-only" style={{ display: "inline-flex", gap: 5, marginLeft: 8, verticalAlign: "-2px" }}>{V.pds.slice(0, 4).map((x, i) => <PdChip key={i} tf={x.tf} name={x.name} />)}</span>}
         </div>
       </div>
@@ -5025,11 +5014,12 @@ function BrokerTradeCard({ t, onOpen, isLast }) {
 /* Confirmation Supabase : coche verte en bas à droite */
 function SavedToast() {
   const [n, setN] = useState(0); const [on, setOn] = useState(false);
-  useEffect(() => { let t; const h = () => { setN((x) => x + 1); setOn(true); clearTimeout(t); t = setTimeout(() => setOn(false), 2200); }; window.addEventListener("tjp-saved", h); return () => { window.removeEventListener("tjp-saved", h); clearTimeout(t); }; }, []);
+  const [loc, setLoc] = useState(null);
+  useEffect(() => { let t; const h = (e) => { setLoc(e && e.detail && e.detail.local && e.detail.local.length ? e.detail.local : null); setN((x) => x + 1); setOn(true); clearTimeout(t); t = setTimeout(() => setOn(false), 2200); }; window.addEventListener("tjp-saved", h); return () => { window.removeEventListener("tjp-saved", h); clearTimeout(t); }; }, []);
   if (!n) return null;
   return <div role="status" aria-live="polite" style={{ position: "fixed", right: 20, bottom: "calc(20px + env(safe-area-inset-bottom, 0px))", zIndex: 2000, display: "flex", alignItems: "center", gap: 10, padding: "10px 16px 10px 10px", borderRadius: 999, background: C.card, border: `1px solid ${C.border}`, boxShadow: "0 18px 40px -12px rgba(0,0,0,0.55)", fontSize: 13.5, fontWeight: 700, color: C.text, pointerEvents: "none", transition: "opacity .25s ease, transform .3s cubic-bezier(.2,.8,.2,1)", opacity: on ? 1 : 0, transform: on ? "translateY(0)" : "translateY(14px)" }}>
     <span key={n} style={{ width: 26, height: 26, borderRadius: 99, background: "#22C55E", display: "inline-flex", alignItems: "center", justifyContent: "center", animation: "popIn .35s cubic-bezier(.2,1.4,.4,1)" }}><Check size={15} color="#fff" strokeWidth={3} /></span>
-    Modification confirmée
+    {loc ? "Enregistré sur cet appareil" : "Modification confirmée"}
   </div>;
 }
 function TagsPage({ trades }) {
@@ -6075,6 +6065,7 @@ const CONFIDENCE_META = {
 
 
 function ImageUploadBox({ label, value, onChange }) {
+  const [zoomImg, setZoomImg] = useState(false);
   const fileRef = useRef(null);
   const [error, setError] = useState("");
   const [uploading, setUploading] = useState(false);
@@ -6133,7 +6124,7 @@ function ImageUploadBox({ label, value, onChange }) {
       <div style={{ fontSize: 12, fontWeight: 600, color: C.textSecondary, marginBottom: 6 }}>{label}</div>
       <div
         ref={boxRef}
-        onClick={() => { if (!value) fileRef.current?.click(); boxRef.current?.focus(); }}
+        onClick={() => { if (value) { setZoomImg(true); return; } fileRef.current?.click(); boxRef.current?.focus(); }}
         onFocus={() => setFocused(true)}
         onBlur={() => setFocused(false)}
         onPaste={handlePaste}
@@ -6154,7 +6145,8 @@ function ImageUploadBox({ label, value, onChange }) {
       >
         {value ? (
           <>
-            <img src={value} alt={label} style={{ width: "100%", height: "100%", display: "block", objectFit: "contain" }} />
+            <img src={value} alt={label} style={{ width: "100%", height: "100%", display: "block", objectFit: "contain", cursor: "zoom-in" }} />
+            {zoomImg && createPortal(<LightBox src={value} label={label} onClose={() => setZoomImg(false)} />, document.body)}
             <button onClick={(e) => { e.stopPropagation(); onChange(null); }} style={{ position: "absolute", top: 6, right: 6, background: "rgba(15,17,23,0.85)", border: `1px solid ${C.border}`, borderRadius: 6, color: C.text, padding: 5, cursor: "pointer", display: "flex" }}>
               <X size={12} />
             </button>
@@ -7837,6 +7829,13 @@ const ALL_PAIRS = [...new Set([...ALL_INSTRUMENTS, "US30"])];
 // Drapeau rond par session : London = Europe, New York = USA, Asia = Japon
 function SessionFlag({ name, size = 16 }) {
   const n = String(name || "").toLowerCase();
+  /* icônes propres aux entre-sessions */
+  const svgW = (inner) => <svg width={size} height={size} viewBox="0 0 30 30" style={{ flexShrink: 0, display: "inline-block", verticalAlign: "middle" }} aria-hidden="true">{inner}</svg>;
+  if (n.includes("asia → london")) return svgW(<><clipPath id="sa1"><circle cx="15" cy="15" r="15" /></clipPath><g clipPath="url(#sa1)"><rect width="30" height="30" fill="#fff" /><path d="M0 0H30L0 30Z" fill="#F4F4F5" /><circle cx="9" cy="9" r="4.2" fill="#BC002D" /><path d="M30 0V30H0Z" fill="#003399" /><circle cx="22" cy="22" r="3.6" fill="none" stroke="#FFCC00" strokeWidth="1.4" strokeDasharray="1.2 1.6" /></g><circle cx="15" cy="15" r="14.4" fill="none" stroke="rgba(255,255,255,.25)" /></>);
+  if (n.includes("london → ny")) return svgW(<><clipPath id="sa2"><circle cx="15" cy="15" r="15" /></clipPath><g clipPath="url(#sa2)"><path d="M0 0H30L0 30Z" fill="#003399" /><circle cx="8.5" cy="8.5" r="3.4" fill="none" stroke="#FFCC00" strokeWidth="1.3" strokeDasharray="1.1 1.5" /><path d="M30 0V30H0Z" fill="#B22234" /><path d="M30 12H12M30 18H6M30 24H2" stroke="#fff" strokeWidth="2" /></g><circle cx="15" cy="15" r="14.4" fill="none" stroke="rgba(255,255,255,.25)" /></>);
+  if (n.includes("pause ny")) return svgW(<><circle cx="15" cy="15" r="15" fill="#3C3B6E" /><rect x="10" y="9" width="3.6" height="12" rx="1.4" fill="#fff" /><rect x="16.4" y="9" width="3.6" height="12" rx="1.4" fill="#fff" /><circle cx="15" cy="15" r="14.4" fill="none" stroke="#B22234" strokeWidth="1.4" /></>);
+  if (n.includes("après ny")) return svgW(<><circle cx="15" cy="15" r="15" fill="#1E2340" /><path d="M18.4 8a7.2 7.2 0 1 0 3.4 12.6 5.8 5.8 0 0 1-3.4-12.6z" fill="#F5D76E" /><circle cx="21" cy="10" r="1" fill="#fff" /><circle cx="15" cy="15" r="14.4" fill="none" stroke="#B22234" strokeWidth="1.4" /></>);
+  if (n.includes("week")) return svgW(<><circle cx="15" cy="15" r="15" fill="#2A2D33" /><rect x="8" y="9.5" width="14" height="12" rx="2.4" fill="none" stroke="#C7CBD3" strokeWidth="1.6" /><path d="M8 13.5H22M12 7.5V11M18 7.5V11" stroke="#C7CBD3" strokeWidth="1.6" strokeLinecap="round" /><circle cx="18.5" cy="17.5" r="1.6" fill="#F5B83D" /></>);
   const cur = n.includes("london") || n.includes("londres") ? "EUR" : n.includes("new york") || n.includes("ny") ? "USD" : n.includes("asia") || n.includes("tokyo") ? "JPY" : null;
   const id = (React.useId ? React.useId() : String(Math.random())).replace(/[:.]/g, "");
   if (!cur && (n.includes("hors") || n.includes("killzone"))) return <svg width={size} height={size} viewBox="0 0 30 30" style={{ flexShrink: 0, display: "inline-block", verticalAlign: "middle" }} aria-hidden="true"><circle cx="15" cy="15" r="14.5" fill="#1B1D22" stroke="#3A3E46" /><path d="M15 15 L15 7.5 A7.5 7.5 0 0 1 21.5 18.75 Z" fill="#6B7280" /><circle cx="15" cy="15" r="7.5" fill="none" stroke="#9AA0AA" strokeWidth="1.6" /><circle cx="15" cy="15" r="1.4" fill="#D1D5DB" /></svg>;
@@ -8100,7 +8099,8 @@ function PdArraysSettings({ settings, update }) {
 }
 function AccountLogo({ acc, size = 30 }) {
   const typeColors = { real: C.teal, demo: C.purple, challenge: C.amber };
-  if (acc?.logo) return <img src={acc.logo} alt="" style={{ width: size, height: size, borderRadius: size * 0.28, objectFit: "contain", flexShrink: 0, background: "rgba(255,255,255,0.04)" }} />;
+  if (acc?.logo && String(acc.logo).length > 30) return <img src={acc.logo} alt="" style={{ width: size, height: size, borderRadius: size * 0.28, objectFit: "contain", flexShrink: 0, background: "rgba(255,255,255,0.04)" }} />;
+  if (isCF(acc)) return <img src={CF_SHIELD} alt="ClickFunded" style={{ width: size, height: size, objectFit: "contain", flexShrink: 0 }} />;
   return <span style={{ width: size, height: size, borderRadius: size * 0.28, background: `${typeColors[acc?.type] || C.teal}22`, color: typeColors[acc?.type] || C.teal, display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: size * 0.4, fontWeight: 700, flexShrink: 0 }}>{(acc?.name || "?").slice(0, 1).toUpperCase()}</span>;
 }
 
@@ -9072,7 +9072,7 @@ function SettingsPage({ settings, setSettings, accounts, activeAccountId, onSave
         </div>}
       </SettingsSection>
 
-      <div ref={cfRef} style={{ width: "fit-content", maxWidth: "100%" }}><SettingsSection title="Conditions du challenge" icon={Trophy} fit>
+      <div ref={cfRef}><SettingsSection title="Conditions du challenge" icon={Trophy}>
         <ChallengeRules trades={trades} accountId={activeAccountId} accounts={accounts} onSaveAccounts={onSaveAccounts} onSwitchAccount={onSwitchAccount} />
       </SettingsSection></div>
 
@@ -9655,8 +9655,9 @@ function dbToTrade(r) {
     updatedAt: r.updated_at || 0,
   };
 }
-function dbToSettings(r) {
-  if (!r) return null;
+function dbToSettings(r0) {
+  if (!r0) return null;
+  const mir = setMirrorGet(); const r = { ...r0 }; Object.keys(mir).forEach((k) => { if (r[k] === undefined || r[k] === null || MISSING_COLS.settings.has(k)) r[k] = mir[k]; });
   return {
     accountBalance: r.account_balance ?? 10000,
     currency: r.currency ?? "USD",
@@ -9701,7 +9702,11 @@ async function sbWrite(table, path, method, row, prefer) {
 // Réglages : file d'attente locale fusionnée, renvoyée tant que Supabase n'a pas confirmé
 const SET_PENDING_KEY = "emeieks_settings_pending_v1";
 function setPendGet() { try { return JSON.parse(localStorage.getItem(SET_PENDING_KEY) || "{}"); } catch { return {}; } }
+/* copie locale de chaque réglage enregistré : si Supabase n'a pas la colonne, le réglage reste quand même (suppressions comprises) */
+const SET_MIRROR = "tjp_set_mirror";
+function setMirrorGet() { try { return JSON.parse(localStorage.getItem(SET_MIRROR) || "{}"); } catch { return {}; } }
 async function saveSettingsPatch(patch) {
+  try { localStorage.setItem(SET_MIRROR, JSON.stringify({ ...setMirrorGet(), ...patch })); } catch {}
   const m = { ...setPendGet(), ...patch };
   try { localStorage.setItem(SET_PENDING_KEY, JSON.stringify(m)); } catch {}
   return flushSettings();
@@ -9713,7 +9718,7 @@ async function flushSettings() {
     const m = setPendGet();
     if (!Object.keys(m).length) return true;
     try {
-      await sbWrite("settings", "/settings?on_conflict=id", "POST", { id: "main", ...m, updated_at: new Date().toISOString() }, "resolution=merge-duplicates,return=minimal"); window.dispatchEvent(new Event("tjp-saved"));
+      await sbWrite("settings", "/settings?on_conflict=id", "POST", { id: "main", ...m, updated_at: new Date().toISOString() }, "resolution=merge-duplicates,return=minimal"); window.dispatchEvent(new CustomEvent("tjp-saved", { detail: { local: Object.keys(m).filter((k) => MISSING_COLS.settings.has(k)) } }));
       const cur = setPendGet(); Object.keys(m).forEach((k) => { if (JSON.stringify(cur[k]) === JSON.stringify(m[k])) delete cur[k]; });
       try { localStorage.setItem(SET_PENDING_KEY, JSON.stringify(cur)); } catch {}
       return true;
