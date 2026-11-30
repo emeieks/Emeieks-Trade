@@ -8582,14 +8582,14 @@ function TlLogo({ size = 40 }) { return <svg width={size} height={size} viewBox=
 function tlOrdersToTrades(cols, rows, instr, bal, mp = {}) {
   const ix = (k) => cols.findIndex((c) => String(c).toLowerCase() === k.toLowerCase()); const g = (r, k) => (Array.isArray(r) ? r[ix(k)] : r[k]);
   const by = {}; rows.forEach((r) => { if (String(g(r, "status") || "").toLowerCase() !== "filled") return; const pos = String(g(r, "positionId") ?? ""); if (!pos || pos === "0") return;
-    (by[pos] = by[pos] || []).push({ side: String(g(r, "side") || "").toLowerCase(), q: Number(g(r, "filledQty") || g(r, "qty")) || 0, px: Number(g(r, "avgPrice") || g(r, "price")) || 0, t: Number(g(r, "lastModified") || g(r, "createdDate")) || 0, ins: String(g(r, "tradableInstrumentId") ?? ""), sl: Number(g(r, "stopLoss")) || null, tp: Number(g(r, "takeProfit")) || null }); });
-  return Object.entries(by).map(([pos, L]) => { L.sort((a, b) => a.t - b.t); const e = L[0]; const outs = L.slice(1).filter((o) => o.side !== e.side);
+    (by[pos] = by[pos] || []).push({ side: String(g(r, "side") || "").toLowerCase(), q: Number(g(r, "filledQty") || g(r, "qty")) || 0, px: Number(g(r, "avgPrice") || g(r, "price")) || 0, t: Number(g(r, "lastModified") || g(r, "createdDate")) || 0, ins: String(g(r, "tradableInstrumentId") ?? ""), open: String(g(r, "isOpen")), sl: Number(g(r, "stopLoss")) || null, tp: Number(g(r, "takeProfit")) || null }); });
+  return Object.entries(by).map(([pos, L]) => { L.sort((a, b) => a.t - b.t); const ins_ = L.filter((o) => o.open === "true"); const e = ins_[0] || L[0]; const outs = L.filter((o) => (ins_.length ? o.open === "false" : o !== e && o.side !== e.side));
     const pair = String(instr[e.ins] || e.ins).toUpperCase().replace(/[^A-Z0-9]/g, "").replace(/\.?(PRO|RAW|ECN|M)$/, ""); const dir = e.side === "buy" ? "long" : "short";
-    const lots = L.filter((o) => o.side === e.side).reduce((a, o) => a + o.q, 0); const oq = outs.reduce((a, o) => a + o.q, 0);
+    const lots = (ins_.length ? ins_ : [e]).reduce((a, o) => a + o.q, 0); const epx = ins_.length > 1 ? ins_.reduce((a, o) => a + o.px * o.q, 0) / lots : e.px; const oq = outs.reduce((a, o) => a + o.q, 0);
     const ex = oq ? outs.reduce((a, o) => a + o.px * o.q, 0) / oq : null; const last = outs[outs.length - 1];
-    let pnl = null; if (ex != null) { try { const sp = specOf(pair); pnl = Math.round(((ex - e.px) * (dir === "long" ? 1 : -1) / sp.pip) * calcPvOf(pair) * lots * 100) / 100; } catch (er) {} }
+    let pnl = null; if (ex != null) { try { const sp = specOf(pair); const pv = /^USD[A-Z]{3}$/.test(pair) && sp.c === 100000 ? (sp.c * sp.pip) / ex : calcPvOf(pair); pnl = Math.round(((ex - epx) * (dir === "long" ? 1 : -1) / sp.pip) * pv * lots * 100) / 100; } catch (er) {} }
     const risk = (bal || 50000) * 0.01; const R = pnl == null ? null : Math.round((pnl / risk) * 100) / 100;
-    return { id: "tl_" + pos, pair, direction: dir, entryTime: new Date(e.t).toISOString(), exitTime: last ? new Date(last.t).toISOString() : null, entryPrice: e.px, exitPrice: ex, stopLoss: mp[pos]?.sl ?? e.sl, takeProfit: mp[pos]?.tp ?? e.tp, slFinal: mp[pos]?.slFinal ?? null, _orders: L.length, _partial: outs.length > 1, positionSize: Math.round(lots * 100) / 100,
+    return { id: "tl_" + pos, pair, direction: dir, entryTime: new Date(e.t).toISOString(), exitTime: last ? new Date(last.t).toISOString() : null, entryPrice: Math.round(epx * 1e5) / 1e5, exitPrice: ex, stopLoss: mp[pos]?.sl ?? e.sl, takeProfit: mp[pos]?.tp ?? e.tp, slFinal: mp[pos]?.slFinal ?? null, _orders: L.length, _partial: outs.length > 1, positionSize: Math.round(lots * 100) / 100,
       riskUsd: risk, resultUsd: pnl, resultR: R, resultRManual: true, status: ex == null ? "open" : pnl != null && Math.abs(R) < 0.05 ? "breakeven" : "closed", tags: [], notes: "", rules: { source: "tradelocker" } }; });
 }
 async function tlSyncCore(a, trades, setSt = () => {}, months = 3, onImport = null, acc = null) {
