@@ -4386,7 +4386,7 @@ function Dashboard({ trades, onOpenTrade, setView, onStatusChange, initialBalanc
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 10, marginBottom: 14 }}>
         {[["Profit factor", pfTxt, pfV >= 1 ? C.teal : C.red],
           ["R moyen", fmtR(stats.avgRR), stats.avgRR >= 0 ? C.teal : C.red],
-          ["Série en cours", streak.n ? `${streak.n} ${streak.w ? "W" : "L"}` : "—", streak.w ? C.teal : streak.n ? C.red : C.text],
+          ["Trades", String(trades.length), C.text],
           ["% gagnés", stats.closed.length ? Math.round(stats.closed.filter((t) => (t.resultR || 0) > 0).length / stats.closed.length * 100) + " %" : "—", C.text]].map(([l, v, col]) => (
           <div key={l} style={{ padding: "10px 18px", borderRadius: 12, background: C.card, border: `1px solid ${C.border}`, display: "flex", alignItems: "baseline", justifyContent: "center", gap: 10 }}>
             <span style={{ fontSize: 13, color: C.textSecondary, fontWeight: 700 }}>{l}</span>
@@ -4442,7 +4442,9 @@ function exportToCsv(trades) {
   }
 }
 
-function TradesList({ trades, onOpen: onOpenFull, onNew, onStatusChange, onHome, onPatch, appSettings }) {
+function TradesList({ trades, onOpen: onOpenFull, onNew, onStatusChange, onHome, onPatch, appSettings, onDeleteMany }) {
+  const [selOn, setSelOn] = useState(false); const [sel, setSel] = useState(() => new Set()); const [cfm, setCfm] = useState(false);
+  const tog = (id) => setSel((p) => { const n = new Set(p); n.has(id) ? n.delete(id) : n.add(id); return n; });
   const [quickId, setQuickId] = useState(null);
   const onOpen = onPatch ? (id) => setQuickId(id) : onOpenFull;
   const quickTrade = quickId ? trades.find((t) => t.id === quickId) : null;
@@ -4570,13 +4572,20 @@ function TradesList({ trades, onOpen: onOpenFull, onNew, onStatusChange, onHome,
   const hasActiveFilters = activeFilterCount > 0 || search;
 
   return (
-    <div className="fade-in">
+    <SelCtx.Provider value={selOn ? { on: true, sel, tog } : null}><div className="fade-in">
       {quickTrade && <QuickTradeModal key={quickTrade.id} trade={quickTrade} onClose={() => setQuickId(null)} onPatch={onPatch} onOpenFull={onOpenFull} appSettings={appSettings} />}
       <PageHeader title="Mes trades" action={
         <div style={{ display: "flex", gap: 8 }}>
+          {onDeleteMany && <button onClick={() => { setSelOn((v) => !v); setSel(new Set()); setCfm(false); }} style={{ ...btn.ghost, color: selOn ? C.purple : undefined }}>{selOn ? "Terminer" : "Sélectionner"}</button>}
           <button onClick={() => exportToCsv(filtered)} style={btn.ghost} title="Exporter CSV" aria-label="Exporter CSV"><Download size={14} /></button>
         </div>
       } />
+      {selOn && <div style={{ position: "sticky", top: 8, zIndex: 20, display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", padding: 10, marginBottom: 12, borderRadius: 12, border: `1px solid ${C.border}`, background: C.card }}>
+        <button onClick={() => setSel(sel.size === filtered.length && sel.size ? new Set() : new Set(filtered.map((t) => t.id)))} style={{ ...btn.ghost, fontSize: 12 }}>{sel.size === filtered.length && sel.size ? "Tout désélectionner" : "Tout sélectionner"}</button>
+        <button onClick={() => setSel(new Set(filtered.filter((t) => !String(t.id).startsWith("tl_")).map((t) => t.id)))} style={{ ...btn.ghost, fontSize: 12 }}>Hors TradeLocker</button>
+        <span style={{ fontSize: 12.5, color: C.textMuted, flex: 1 }}>{sel.size} sélectionné{sel.size > 1 ? "s" : ""}</span>
+        <button disabled={!sel.size} onClick={() => { if (!cfm) return setCfm(true); onDeleteMany([...sel]); setSel(new Set()); setCfm(false); setSelOn(false); }} style={{ ...btn.ghost, fontSize: 12, color: C.red, borderColor: `${C.red}60`, opacity: sel.size ? 1 : 0.5 }}>{cfm ? `Confirmer (${sel.size})` : "Supprimer"}</button>
+      </div>}
 
       {/* Barre de recherche + bouton Filtres */}
       <div style={{ display: "flex", gap: 8, marginBottom: 10, alignItems: "center" }}>
@@ -4705,7 +4714,7 @@ function TradesList({ trades, onOpen: onOpenFull, onNew, onStatusChange, onHome,
           )}
         </>
       )}
-    </div>
+    </div></SelCtx.Provider>
   );
 }
 
@@ -4983,13 +4992,15 @@ function tradeView(t) {
 }
 const SIDE_COL = { long: "#4D9FFF", short: "#FF9F43" };
 const fpx = (v) => v == null || v === "" ? "—" : String(v).replace(".", ",");
+const SelCtx = React.createContext(null);
 function BrokerTradeCard({ t, onOpen, isLast }) {
-  const [open, setOpen] = useState(false); const riskU = useRiskUnit();
+  const selc = React.useContext(SelCtx); const [open, setOpen] = useState(false); const riskU = useRiskUnit();
   const V = tradeView(t);
   const d = new Date(t.entryTime);
   return (
     <>
-    <div className="tc-row" onClick={() => setOpen(true)} style={{ background: C.card, padding: "13px 14px", display: "flex", alignItems: "center", gap: 12, cursor: "pointer", borderTop: `1px solid ${C.border}` }}>
+    <div className="tc-row" onClick={() => selc?.on ? selc.tog(t.id) : setOpen(true)} style={{ background: selc?.on && selc.sel.has(t.id) ? C.purpleDim : C.card, padding: "13px 14px", display: "flex", alignItems: "center", gap: 12, cursor: "pointer", borderTop: `1px solid ${C.border}` }}>
+      {selc?.on && <span style={{ width: 20, height: 20, borderRadius: 99, flexShrink: 0, border: `2px solid ${selc.sel.has(t.id) ? C.purple : C.border}`, background: selc.sel.has(t.id) ? C.purple : "transparent", display: "inline-flex", alignItems: "center", justifyContent: "center", color: "#fff", fontSize: 12 }}>{selc.sel.has(t.id) ? "✓" : ""}</span>}
       <div style={{ flexShrink: 0 }}><PairLogo pair={t.pair} size={38} /></div>
       <div style={{ flex: 1, minWidth: 0 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 7, whiteSpace: "nowrap", overflow: "hidden" }}>
@@ -8568,7 +8579,7 @@ function Mt5Sync({ onImport }) {
 }
 function TlLogo({ size = 40 }) { return <svg width={size} height={size} viewBox="0 0 447 447" style={{ flexShrink: 0, display: "block", borderRadius: size * 0.24 }} aria-label="TradeLocker"><rect width="447" height="447" fill="#000" /><path fill="#fff" d="M82 82h283v70h-42v-28H124v28H82zM82 295h42v28h199v-28h42v70H82z" /></svg>; }
 /* ordres remplis → trades (une position = un trade) */
-function tlOrdersToTrades(cols, rows, instr, bal) {
+function tlOrdersToTrades(cols, rows, instr, bal, mp = {}) {
   const ix = (k) => cols.findIndex((c) => String(c).toLowerCase() === k.toLowerCase()); const g = (r, k) => (Array.isArray(r) ? r[ix(k)] : r[k]);
   const by = {}; rows.forEach((r) => { if (String(g(r, "status") || "").toLowerCase() !== "filled") return; const pos = String(g(r, "positionId") ?? ""); if (!pos || pos === "0") return;
     (by[pos] = by[pos] || []).push({ side: String(g(r, "side") || "").toLowerCase(), q: Number(g(r, "filledQty") || g(r, "qty")) || 0, px: Number(g(r, "avgPrice") || g(r, "price")) || 0, t: Number(g(r, "lastModified") || g(r, "createdDate")) || 0, ins: String(g(r, "tradableInstrumentId") ?? ""), sl: Number(g(r, "stopLoss")) || null, tp: Number(g(r, "takeProfit")) || null }); });
@@ -8578,7 +8589,7 @@ function tlOrdersToTrades(cols, rows, instr, bal) {
     const ex = oq ? outs.reduce((a, o) => a + o.px * o.q, 0) / oq : null; const last = outs[outs.length - 1];
     let pnl = null; if (ex != null) { try { const sp = specOf(pair); pnl = Math.round(((ex - e.px) * (dir === "long" ? 1 : -1) / sp.pip) * calcPvOf(pair) * lots * 100) / 100; } catch (er) {} }
     const risk = (bal || 50000) * 0.01; const R = pnl == null ? null : Math.round((pnl / risk) * 100) / 100;
-    return { id: "tl_" + pos, pair, direction: dir, entryTime: new Date(e.t).toISOString(), exitTime: last ? new Date(last.t).toISOString() : null, entryPrice: e.px, exitPrice: ex, stopLoss: e.sl, takeProfit: e.tp, positionSize: Math.round(lots * 100) / 100,
+    return { id: "tl_" + pos, pair, direction: dir, entryTime: new Date(e.t).toISOString(), exitTime: last ? new Date(last.t).toISOString() : null, entryPrice: e.px, exitPrice: ex, stopLoss: mp[pos]?.sl ?? e.sl, takeProfit: mp[pos]?.tp ?? e.tp, slFinal: mp[pos]?.slFinal ?? null, _orders: L.length, _partial: outs.length > 1, positionSize: Math.round(lots * 100) / 100,
       riskUsd: risk, resultUsd: pnl, resultR: R, resultRManual: true, status: ex == null ? "open" : pnl != null && Math.abs(R) < 0.05 ? "breakeven" : "closed", tags: [], notes: "", rules: { source: "tradelocker" } }; });
 }
 async function tlSyncCore(a, trades, setSt = () => {}, months = 3, onImport = null, acc = null) {
@@ -8586,7 +8597,9 @@ async function tlSyncCore(a, trades, setSt = () => {}, months = 3, onImport = nu
   const n = Math.max(1, Math.round(months * 2)); const rows = []; const now = Date.now();
   for (let i = 0; i < n; i++) { const to = now - i * 15 * 864e5, from = to - 15 * 864e5; setSt(`Lecture de l'historique… ${i + 1}/${n}`); const h = await tlFetch(`/trade/accounts/${a.id}/ordersHistory?from=${from}&to=${to}`); rows.push(...(h.d?.ordersHistory || h.ordersHistory || [])); await new Promise((r) => setTimeout(r, 1500)); }
   let added = 0; if (onImport) { let instr = {}; try { const ins = await tlFetch(`/trade/accounts/${a.id}/instruments`); (ins.d?.instruments || []).forEach((x) => { instr[String(x.tradableInstrumentId)] = x.name; }); } catch (e) {}
-    const have = new Set((trades || []).map((t) => t.id)); const nt = tlOrdersToTrades(cols, rows, instr, acc?.balance).filter((t) => !have.has(t.id)).map((t) => ({ ...t, accountId: acc?.id ?? null }));
+    const have = new Set((trades || []).map((t) => t.id)); const same = (t) => (trades || []).some((x) => x.id !== t.id && x.pair === t.pair && x.direction === t.direction && Math.abs(new Date(x.entryTime) - new Date(t.entryTime)) < 90e3);
+    const all = tlOrdersToTrades(cols, rows, instr, acc?.balance, tlOrdersToMap(cols, rows)); window.__tlLast = { cols, rows, instr, all, at: Date.now() };
+    const nt = all.filter((t) => !have.has(t.id) && !same(t)).map(({ _orders, _partial, ...t }) => ({ ...t, accountId: acc?.id ?? null }));
     if (nt.length) { onImport(nt); added = nt.length; } }
   const m = tlOrdersToMap(cols, rows); let ex = 0;
   for (const [k, v] of Object.entries(m)) { const t = (trades || []).find((x) => x.id === "tl_" + k); if (t && v.exitT && !t.exitTime) { window.dispatchEvent(new CustomEvent("tjp-patch-trade", { detail: { id: t.id, patch: { exitTime: new Date(v.exitT).toISOString() } } })); ex++; } }
@@ -8973,7 +8986,7 @@ function EcoCalendar() {
 function AccConnect({ acc, trades, onImport }) {
   const cr = acc.creds || {}; const tl = acc.platform === "tradelocker";
   const mk = "tjp_conn_" + acc.id; const g = () => { try { return JSON.parse(localStorage.getItem(mk) || "null"); } catch (e) { return null; } };
-  const [info, setInfo] = useState(g); const [pw, setPw] = useState(""); const [busy, setBusy] = useState(false); const [st, setSt] = useState("");
+  const [ana, setAna] = useState(false); const [info, setInfo] = useState(g); const [pw, setPw] = useState(""); const [busy, setBusy] = useState(false); const [st, setSt] = useState("");
   const tlOn = tl && info && tlApiGet().owner === acc.id && tlApiGet().refresh;
   const on = tl ? !!tlOn : !!info;
   const save = (o) => { try { localStorage.setItem(mk, JSON.stringify(o)); } catch (e) {} setInfo(o); };
@@ -9004,6 +9017,7 @@ function AccConnect({ acc, trades, onImport }) {
       <span style={{ display: "inline-flex", alignItems: "center", gap: 7, fontSize: 12.5, fontWeight: 700, color: "#22C55E", flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}><span style={{ width: 8, height: 8, borderRadius: 99, background: "#22C55E", flexShrink: 0 }} />Connecté · {tl ? (info.id || cr.accNum) : cr.login}</span>
       <button disabled={busy} onClick={connect} style={{ ...btn.ghost, fontSize: 12, padding: "6px 12px", display: tl ? "none" : undefined }}>{busy ? "…" : "Synchro"}</button>
       {tl && <button disabled={busy} onClick={async () => { setBusy(true); try { const a = (tlApiGet().accs || []).find((x) => String(x.id) === String(tlApiGet().accId)); if (a) setSt(await tlSyncCore(a, trades, setSt, 3, onImport, acc)); } catch (e) { setSt("Erreur : " + e.message); } setBusy(false); }} style={{ ...btn.ghost, fontSize: 12, padding: "6px 12px" }}>{busy ? "…" : "Synchro"}</button>}
+      {tl && <button onClick={() => setAna((v) => !v)} style={{ ...btn.ghost, fontSize: 12, padding: "6px 12px" }}>Analyser</button>}
       <button onClick={off} style={{ ...btn.ghost, fontSize: 12, padding: "6px 12px", color: C.textMuted }}>Déconnecter</button>
     </div>
     : missing ? <div style={{ fontSize: 12, color: C.textMuted }}>{tl ? "Ajoute l'email et le serveur (crayon) pour connecter." : "Ajoute le login et le serveur MT5 (crayon) pour connecter."}</div>
@@ -9012,6 +9026,35 @@ function AccConnect({ acc, trades, onImport }) {
       <button disabled={busy || !pw} onClick={connect} style={{ ...btn.primary, fontSize: 13, padding: "10px 16px", opacity: busy || !pw ? 0.5 : 1 }}>{busy ? "…" : "Connecter"}</button>
     </div>}
     {st && <div style={{ fontSize: 12, color: st.includes("✓") ? C.teal : st.startsWith("Erreur") ? C.amber : C.textMuted }}>{st}</div>}
+    {ana && <TlAnalyzer trades={trades} acc={acc} />}
+  </div>;
+}
+/* vérifie comment TradeLocker envoie les trades : décodage par position + contrôles */
+function TlAnalyzer({ trades, acc }) {
+  const L = window.__tlLast; const [cp, setCp] = useState("");
+  if (!L) return <div style={{ fontSize: 12, color: C.textMuted }}>Fais d'abord une Synchro, puis Analyser.</div>;
+  const mine = (trades || []).filter((t) => t.accountId === acc.id);
+  const rows = L.all.map((t) => { const j = mine.find((x) => x.id === t.id); const dup = mine.filter((x) => x.pair === t.pair && x.direction === t.direction && Math.abs(new Date(x.entryTime) - new Date(t.entryTime)) < 90e3).length;
+    const f = []; if (!t.stopLoss) f.push("sans SL"); else if ((t.direction === "long" ? t.stopLoss >= t.entryPrice : t.stopLoss <= t.entryPrice)) f.push("SL côté profit");
+    if (t.takeProfit && (t.direction === "long" ? t.takeProfit <= t.entryPrice : t.takeProfit >= t.entryPrice)) f.push("TP incohérent");
+    if (t.exitPrice == null) f.push("ouvert"); if (t._partial) f.push("sorties partielles"); if (dup > 1) f.push(`doublon ×${dup}`); if (!j) f.push("absent du journal");
+    else { const d = ["stopLoss", "takeProfit", "entryPrice", "positionSize"].filter((k) => j[k] != null && t[k] != null && Math.abs(j[k] - t[k]) > 1e-6); if (d.length) f.push("diffère : " + d.join(", ")); }
+    return { t, f }; });
+  const nOk = rows.filter((x) => !x.f.length).length; const dups = mine.length - new Set(mine.map((x) => x.pair + x.direction + Math.round(new Date(x.entryTime) / 9e4))).size;
+  const raw = () => { const txt = JSON.stringify({ cols: L.cols, sample: L.rows.slice(0, 8), instr: Object.fromEntries(Object.entries(L.instr).slice(0, 15)) }, null, 1); try { navigator.clipboard.writeText(txt); setCp("Copié ✓"); } catch (e) { setCp("Copie refusée"); } };
+  const td = { padding: "6px 8px", borderTop: `1px solid ${C.border}`, whiteSpace: "nowrap", fontSize: 11.5 };
+  return <div style={{ border: `1px solid ${C.border}`, borderRadius: 10, background: C.card, overflow: "hidden" }}>
+    <div style={{ padding: "10px 12px", display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center", fontSize: 12.5 }}>
+      <b>{L.rows.length} ordres → {L.all.length} positions</b><span style={{ color: C.teal }}>{nOk} OK</span><span style={{ color: rows.length - nOk ? C.amber : C.textMuted }}>{rows.length - nOk} à vérifier</span><span style={{ color: dups ? C.red : C.textMuted }}>{dups} doublon{dups > 1 ? "s" : ""} dans le journal</span>
+      <button onClick={raw} style={{ ...btn.ghost, fontSize: 11.5, padding: "5px 10px", marginLeft: "auto" }}>{cp || "Copier données brutes"}</button>
+    </div>
+    <div style={{ overflowX: "auto", maxHeight: 340 }}><table className="tnum" style={{ borderCollapse: "collapse", width: "100%" }}>
+      <thead><tr style={{ color: C.textMuted, textAlign: "left" }}>{["Date", "Paire", "Sens", "Lots", "Entrée", "SL départ", "SL final", "TP", "Sortie", "P&L", "Ordres", "Contrôle"].map((h) => <th key={h} style={{ ...td, fontWeight: 700, borderTop: "none" }}>{h}</th>)}</tr></thead>
+      <tbody>{rows.map(({ t, f }) => <tr key={t.id}>
+        <td style={td}>{new Date(t.entryTime).toLocaleString("fr-FR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}</td><td style={td}><b>{t.pair}</b></td><td style={{ ...td, color: SIDE_COL[t.direction] }}>{t.direction === "long" ? "Achat" : "Vente"}</td><td style={td}>{t.positionSize}</td>
+        <td style={td}>{t.entryPrice}</td><td style={td}>{t.stopLoss ?? "—"}</td><td style={td}>{t.slFinal ?? "—"}</td><td style={td}>{t.takeProfit ?? "—"}</td><td style={td}>{t.exitPrice != null ? +t.exitPrice.toFixed(5) : "—"}</td>
+        <td style={{ ...td, color: (t.resultUsd || 0) >= 0 ? C.teal : C.red }}>{t.resultUsd ?? "—"}</td><td style={td}>{t._orders}</td><td style={{ ...td, color: f.length ? C.amber : C.teal }}>{f.length ? f.join(" · ") : "OK"}</td></tr>)}</tbody>
+    </table></div>
   </div>;
 }
 function AccountCard({ acc, trades, onImport, accounts, activeAccountId, onSwitchAccount, onSaveAccounts }) {
@@ -11215,6 +11258,7 @@ export default function TradingJournalApp() {
     /* trades déjà là : on complète ce qui manque (heure de sortie, type de clôture, RR prévu) sans toucher au reste */
     let filled = 0; list.filter((t) => have.has(t.id)).forEach((t) => { const o = tradesRef.current.find((x) => x.id === t.id); if (!o) return; const pt = {};
       ["exitTime", "closeType", "plannedRR"].forEach((k) => { if ((o[k] == null || o[k] === "") && t[k] != null) pt[k] = t[k]; }); if (Object.keys(pt).length) { patchTrade(o.id, pt); filled++; } });
+    try { const tm = tombGet(); list.forEach((t) => delete tm[String(t.id)]); localStorage.setItem(TOMB_KEY, JSON.stringify(tm)); } catch (e) {}
     const fresh = list.filter((t) => !have.has(t.id)).map((t) => ({ ...t, accountId: t.accountId || effectiveAccountId, updatedAt: now }));
     if (!fresh.length) { if (filled) showToast(`${filled} trades complétés (durée, type de clôture) ✓`); return; }
     const next = [...fresh, ...tradesRef.current].sort((a, b) => new Date(b.entryTime) - new Date(a.entryTime));
@@ -11253,6 +11297,9 @@ export default function TradingJournalApp() {
   };
 
   // ── Supprimer un trade ──
+  const deleteTrades = async (ids) => { const S = new Set(ids); const next = tradesRef.current.filter((t) => !S.has(t.id)); tradesRef.current = next; setTrades(next); writeLocal(next);
+    const m = pendGet(); ids.forEach((id) => { tombAdd(id); m[id] = { id, _deleted: true, updatedAt: Date.now() }; }); pendSet(m); showToast(`${ids.length} trades supprimés`);
+    for (let i = 0; i < ids.length; i += 40) { const part = ids.slice(i, i + 40); try { await sbFetch(`/trades?id=in.(${part.map((x) => `"${encodeURIComponent(x)}"`).join(",")})`, { method: "DELETE", prefer: "return=minimal" }); const cur = pendGet(); part.forEach((x) => delete cur[x]); pendSet(cur); } catch (e) { console.error(e); } } };
   const deleteTrade = async (id) => {
     clearTimeout(retroTimers.current[id]);
     const newTrades = tradesRef.current.filter(t => t.id !== id);
@@ -11343,7 +11390,7 @@ export default function TradingJournalApp() {
               {view === "dashboard" && <div className="dash-split" style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) 320px", gap: 16, alignItems: "start" }}><div style={{ minWidth: 0 }}><Dashboard extra={null} account={activeAccount} trades={accountTrades} onOpenTrade={openTradeDetail} setView={setView} onStatusChange={updateTradeStatus} initialBalance={initialBalance} /></div><div style={{ display: "flex", flexDirection: "column", gap: 16 }}><PlanBullets onEdit={() => setView("plan")} /><ChallengeHomeCard trades={trades} account={activeAccount} accounts={accounts} onSaveAccounts={saveAccounts} onSwitchAccount={switchAccount} onSettings={() => setView("settings")} /><CfFaq account={activeAccount} /></div></div>}
               {view === "backtest" && <BacktestPage trades={trades} appSettings={appSettings} pairs={appSettings.pairs} showToast={showToast} onSave={saveBt} onDelete={deleteBt} />}
               {rpEditId && (() => { const t = trades.find((x) => x.id === rpEditId); return t ? <QuickTradeModal key={t.id} trade={t} appSettings={appSettings} onClose={() => setRpEditId(null)} onPatch={patchTrade} onOpenFull={(x) => { setRpEditId(null); openTradeDetail(x); }} /> : null; })()}
-              {view === "trades" && <TradesList trades={accountTrades} appSettings={appSettings} onPatch={patchTrade} onOpen={openTradeDetail} onNew={openNewTrade} onStatusChange={updateTradeStatus} onHome={() => setView("dashboard")} />}
+              {view === "trades" && <TradesList trades={accountTrades} onDeleteMany={deleteTrades} appSettings={appSettings} onPatch={patchTrade} onOpen={openTradeDetail} onNew={openNewTrade} onStatusChange={updateTradeStatus} onHome={() => setView("dashboard")} />}
               {view === "tradeDetail" && (
                 <TradeDetail trade={trades.find((t) => t.id === activeTradeId)} onBack={() => setView("trades")} onEdit={openEditTrade} onDelete={deleteTrade} onVerdictChange={updateVerdict} appSettings={appSettings} onRetroSave={(id, data) => patchTrade(id, data, 800)} onPatch={(id, data) => patchTrade(id, data)} />
               )}
