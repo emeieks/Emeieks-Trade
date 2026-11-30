@@ -7402,6 +7402,51 @@ function PrepPage({ balance }) {
 
 /* accueil : mon plan de trading en points, à droite du dashboard */
 /* accueil : progression du compte challenge actif */
+/* ===== FAQ ClickFunded filtrée selon le compte (challenge / financé, 1 ou 2 phases, taille) — source : conditions générales ClickFunded ===== */
+const CF_CAPS = { 1: { 25000: 2000, 50000: 3000, 100000: 4000, 200000: 6000 }, 2: { 50000: 3000, 100000: 4000, 200000: 6000, 300000: 8000 }, instant: { 45000: 3000, 95000: 4000, 180000: 6000, 260000: 8000 } };
+function CfFaq({ account }) {
+  const [open, setOpen] = useState(null);
+  if (!account || !isCF(account)) return null;
+  const ch = account.challenge || {}; const size = Number(account.balance) || 0; if (!size) return null;
+  const funded = account.type === "funded" || ch.phase === "Financé"; const instant = /instant/i.test(account.name || "") || ch.steps === "instant";
+  const steps = instant ? "instant" : Number(ch.steps) === 2 || /2\s*(phase|step)/i.test(account.name || "") ? 2 : 1; const phase2 = ch.phase === "Phase 2";
+  const $ = (v) => "$" + Math.round(v).toLocaleString("en-US"); const pc = (p) => $(size * p / 100);
+  const capTbl = CF_CAPS[steps] || {}; const capKey = Object.keys(capTbl).map(Number).sort((a, b) => Math.abs(a - size) - Math.abs(b - size))[0]; const cap = capTbl[capKey];
+  const Q = [];
+  if (!funded) {
+    const tgt = steps === 2 ? (phase2 ? 5 : 6) : 6;
+    Q.push(["Objectif de profit", `${tgt} % du capital de départ, soit ${pc(tgt)}${steps === 2 ? (phase2 ? " (phase 2)." : " en phase 1, puis 5 % (" + pc(5) + ") en phase 2.") : "."}`]);
+    Q.push(["Perte max. par jour", `3 % du capital de départ, soit ${pc(3)}. La perte flottante (trades ouverts) est aussi limitée à 3 % du solde actuel.`]);
+    Q.push(["Perte max. totale", steps === 2 ? `8 % sur les deux phases, soit ${pc(8)}.` : `3 % du capital de départ, soit ${pc(3)}. Ton solde ne doit jamais passer sous ${$(size * 0.97)}.`]);
+    Q.push(["Plafond de profit par trade", steps === 2 ? "Aucun plafond en 2 phases : tu peux faire autant de profit que tu veux sur un trade." : `Un trade ne peut pas dépasser 50 % de l'objectif, soit ${pc(3)} maximum par trade.`]);
+    Q.push(["Jours de trading minimum", steps === 2 ? "3 jours par phase." : "2 jours."]);
+    Q.push(["Levier", steps === 2 ? "1:50" : "1:100"]);
+  } else {
+    const maxL = instant ? 4 : steps === 2 ? 8 : 3; const split = steps === 1 ? "80 / 20" : "90 / 10";
+    Q.push(["Perte max. par jour", instant ? `3 % mesurés depuis l'équité la plus haute de la journée, soit ${pc(3)}.` : `3 % du capital, soit ${pc(3)}.`]);
+    Q.push(["Perte max. totale", instant ? `4 % depuis le solde le plus haut jamais atteint, soit ${pc(4)}.` : `${maxL} %, soit ${pc(maxL)}.`]);
+    if (cap) { Q.push(["Plafond de profit par trade", `40 % du plafond de retrait, soit ${$(cap * 0.4)} maximum par trade. Dépassement : ${instant ? "1er = avertissement, 2e = compte fermé" : "2 avertissements, au 3e le compte est fermé"}.`]); }
+    Q.push(["Partage des profits", `${split} (tu gardes ${split.split(" / ")[0]} %).`]);
+    if (cap) Q.push(["Retrait max. par demande", `${$(cap)} pour un compte de ${$(capKey)}. Tu peux retirer jusqu'à 60 % du profit disponible à chaque demande.`]);
+    Q.push(["Fréquence des retraits", instant ? "Une demande entre le 1er et le 10 de chaque mois." : "Tous les 14 jours."]);
+    Q.push(["Conditions pour retirer", `${instant ? "Solde au-dessus de " + $(size * 1.01) + " (1 % bloqué)" : "Solde au-dessus de " + $(size)}, aucune règle enfreinte, toutes les positions et ordres fermés, KYC validé. Minimum ${instant ? "$500" : "$100"}, traitement en 1 à 2 jours ouvrés.`]);
+    if (!instant) Q.push(["Jours actifs avant retrait", `5 jours actifs par cycle. Un jour compte s'il fait au moins 0,15 % de profit, soit ${pc(0.15)}.`]);
+    Q.push(["Levier", instant ? "1:5" : "Non précisé pour les comptes financés après challenge."]);
+  }
+  Q.push(["News, nuit et week-end", "Autorisés : trader les news et garder des positions la nuit ou le week-end."]);
+  Q.push(["Durée minimum d'un trade", "Chaque trade doit rester ouvert au moins 1 seconde."]);
+  Q.push(["Stop loss", "Pas obligatoire, mais conseillé."]);
+  Q.push(["Interdit", "Robots/EA non vérifiés, copy-trading externe, HFT, arbitrage, hedging entre comptes, partage du compte, VPS ou connexions depuis des endroits très différents."]);
+  Q.push(["Inactivité", "Sans trade ni demande de retrait pendant 30 jours, le compte peut être fermé."]);
+  const title = funded ? `Règles · ${instant ? "Instant" : "financé"} ${$(size)}` : `Règles · challenge ${steps} phase${steps > 1 ? "s" : ""} ${$(size)}${steps === 2 ? (phase2 ? " · phase 2" : " · phase 1") : ""}`;
+  return <Card style={{ padding: "14px 16px" }}>
+    <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 8 }}><img src={CF_SHIELD} alt="" style={{ width: 22, height: 21 }} /><b style={{ fontSize: 14 }}>{title}</b></div>
+    {Q.map(([q, a], i) => <div key={q} style={{ borderTop: `1px solid ${C.border}` }}>
+      <button type="button" onClick={() => setOpen(open === i ? null : i)} aria-expanded={open === i} style={{ width: "100%", display: "flex", alignItems: "center", gap: 8, padding: "10px 0", background: "none", border: "none", color: C.text, fontSize: 13, fontWeight: 600, textAlign: "left", cursor: "pointer", fontFamily: "inherit" }}><span style={{ flex: 1 }}>{q}</span><ChevronDown size={15} color={C.textMuted} style={{ transform: open === i ? "rotate(180deg)" : "none", transition: "transform .2s" }} /></button>
+      {open === i && <div style={{ fontSize: 13, color: C.textSecondary, lineHeight: 1.5, padding: "0 0 12px" }}>{a}</div>}
+    </div>)}
+  </Card>;
+}
 function ChallengeHomeCard({ trades = [], account, onSettings, accounts = [], onSaveAccounts, onSwitchAccount }) {
   const [sure, setSure] = useState(false); const [saving, setSaving] = useState("");
   if (!account) return null;
@@ -8470,17 +8515,28 @@ function tlOrdersToMap(cols, rows) {
 const MT5_KEY = "tjp_mt5";
 const MT5_LOGO = "data:image/webp;base64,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";
 function Mt5Logo({ size = 44 }) { return <img src={MT5_LOGO} alt="MetaTrader 5" width={size} height={size} style={{ flexShrink: 0, display: "block", borderRadius: size * 0.24 }} />; }
-function Mt5Sync() {
+/* deals MT5 → trades du journal (une position = un trade) */
+function mt5DealsToTrades(deals) {
+  const by = {}; (deals || []).forEach((d) => { if (!d.positionId || !/DEAL_TYPE_(BUY|SELL)/.test(d.type || "")) return; (by[d.positionId] = by[d.positionId] || []).push(d); });
+  const clean = (sym) => { const x = String(sym || "").toUpperCase().replace(/[^A-Z0-9]/g, ""); const m = x.match(/^(EURUSD|GBPUSD|USDJPY|USDCHF|USDCAD|AUDUSD|NZDUSD|EURGBP|EURJPY|GBPJPY|XAUUSD|XAGUSD|BTCUSD|ETHUSD|SOLUSD|NAS100|US30|SPX500|US500|GER40|USOIL|UKOIL)/); return m ? m[1] : x.slice(0, 6); };
+  return Object.entries(by).map(([pid, L]) => { L.sort((x, y) => new Date(x.time) - new Date(y.time)); const inn = L.find((d) => d.entryType === "DEAL_ENTRY_IN") || L[0]; const outs = L.filter((d) => /DEAL_ENTRY_OUT/.test(d.entryType || ""));
+    const pnl = L.reduce((a, d) => a + (Number(d.profit) || 0) + (Number(d.swap) || 0) + (Number(d.commission) || 0), 0); const last = outs[outs.length - 1];
+    return { id: "mt5_" + pid, pair: clean(inn.symbol), direction: /BUY/.test(inn.type) ? "long" : "short", entryTime: new Date(inn.time).toISOString(), exitTime: last ? new Date(last.time).toISOString() : null,
+      entryPrice: Number(inn.price) || null, exitPrice: last ? Number(last.price) || null : null, stopLoss: Number(inn.stopLoss) || null, takeProfit: Number(inn.takeProfit) || null, positionSize: Number(inn.volume) || null,
+      resultUsd: last ? Math.round(pnl * 100) / 100 : null, status: last ? (Math.abs(pnl) < 0.01 ? "breakeven" : "closed") : "open", source: "mt5", tags: [], rules: {} }; });
+}
+function Mt5Sync({ onImport }) {
   const g = () => { try { return JSON.parse(localStorage.getItem(MT5_KEY) || "{}"); } catch (e) { return {}; } };
-  const c0 = g(); const [open, setOpen] = useState(false); const [token, setToken] = useState(c0.token || ""); const [acc, setAcc] = useState(c0.acc || ""); const [region, setRegion] = useState(c0.region || "london");
+  const c0 = g(); const [open, setOpen] = useState(false); const [login, setLogin] = useState(c0.login || ""); const [server, setServer] = useState(c0.server || ""); const [pw, setPw] = useState("");
   const [info, setInfo] = useState(c0.info || null); const [busy, setBusy] = useState(false); const [st, setSt] = useState("");
   const on = !!info;
-  const connect = async () => { setBusy(true); setSt(""); try {
-      const r = await fetch(`https://mt-client-api-v1.${region}.agiliumtrade.ai/users/current/accounts/${encodeURIComponent(acc.trim())}/account-information`, { headers: { "auth-token": token.trim() } });
-      if (!r.ok) throw new Error(r.status === 401 ? "jeton refusé" : r.status === 404 ? "compte introuvable" : "erreur " + r.status);
-      const j = await r.json(); const inf = { name: j.name, login: j.login, server: j.server, balance: j.balance, equity: j.equity, currency: j.currency, at: Date.now() };
-      localStorage.setItem(MT5_KEY, JSON.stringify({ token: token.trim(), acc: acc.trim(), region, info: inf })); setInfo(inf); setOpen(false); window.dispatchEvent(new Event("tjp-saved"));
-    } catch (e) { setSt(e instanceof TypeError ? "Connexion bloquée par le navigateur." : "Erreur : " + e.message); } setBusy(false); };
+  const call = async (withPw) => { setBusy(true); setSt(withPw ? "Connexion à MetaTrader 5… (jusqu'à 1 min la première fois)" : "Synchronisation…"); try {
+      const r = await fetch(`${SUPABASE_URL}/functions/v1/mt5-sync`, { method: "POST", headers: { "Content-Type": "application/json", apikey: SUPABASE_KEY, Authorization: "Bearer " + SUPABASE_KEY }, body: JSON.stringify({ login: login.trim(), server: server.trim(), password: withPw ? pw : undefined, days: 180 }) });
+      const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || "erreur " + r.status);
+      const a = j.info || {}; const inf = { name: a.name, login: a.login || login, server: a.server || server, balance: a.balance, equity: a.equity, currency: a.currency, at: Date.now() };
+      localStorage.setItem(MT5_KEY, JSON.stringify({ login: login.trim(), server: server.trim(), info: inf })); setInfo(inf); setPw(""); setOpen(false);
+      const tr = mt5DealsToTrades(j.deals); if (onImport && tr.length) onImport(tr); setSt(`${tr.length} positions lues ✓`); window.dispatchEvent(new Event("tjp-saved"));
+    } catch (e) { setSt(e instanceof TypeError ? "Fonction mt5-sync introuvable : déploie-la dans Supabase." : "Erreur : " + e.message); } setBusy(false); };
   const lab = { fontSize: 12, fontWeight: 700, color: C.textSecondary, marginBottom: 5, display: "block" };
   const fld = { width: "100%", boxSizing: "border-box", padding: "11px 12px", fontSize: 14, borderRadius: 10, border: `1px solid ${C.border}`, background: C.inputBg, color: C.text, fontFamily: "inherit" };
   return <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
@@ -8492,19 +8548,20 @@ function Mt5Sync() {
           : <div style={{ fontSize: 13, color: C.textMuted, marginTop: 3 }}>Non connecté</div>}
       </div>
       {!on && !open && <button onClick={() => setOpen(true)} style={{ ...btn.primary, padding: "10px 18px" }}>Connecter</button>}
-      {on && <button onClick={() => { localStorage.removeItem(MT5_KEY); setInfo(null); }} style={{ ...btn.ghost, padding: "9px 14px", color: C.textMuted }}>Déconnecter</button>}
+      {on && <button disabled={busy} onClick={() => call(false)} style={{ ...btn.primary, padding: "9px 14px", opacity: busy ? 0.5 : 1 }}><RefreshCw size={14} /> Synchroniser</button>}
+      {on && <button onClick={() => { localStorage.removeItem(MT5_KEY); setInfo(null); }} style={{ ...btn.ghost, padding: "9px 12px", color: C.textMuted }}>Déconnecter</button>}
     </div>
     {on && <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: 8 }}>{[["Solde", info.balance], ["Équité", info.equity]].map(([l, v]) => <div key={l} style={{ padding: "10px 14px", borderRadius: 12, border: `1px solid ${C.border}`, background: C.inputBg }}><div style={{ fontSize: 12, color: C.textMuted, fontWeight: 600 }}>{l}</div><div className="tnum" style={{ fontSize: 17, fontWeight: 700, marginTop: 3 }}>{v != null ? Number(v).toLocaleString("fr-FR", { maximumFractionDigits: 2 }) + " " + (info.currency || "") : "—"}</div></div>)}</div>}
-    {!on && open && <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 10, padding: 14, borderRadius: 14, border: `1px solid ${C.border}`, background: C.card }}>
-      <label><span style={lab}>Jeton MetaApi</span><input value={token} onChange={(e) => setToken(e.target.value)} type="password" autoComplete="off" style={fld} /></label>
-      <label><span style={lab}>ID du compte MetaApi</span><input value={acc} onChange={(e) => setAcc(e.target.value)} style={fld} /></label>
-      <label><span style={lab}>Région</span><select value={region} onChange={(e) => setRegion(e.target.value)} style={fld}>{["london", "new-york", "singapore", "vint-hill"].map((x) => <option key={x} value={x}>{x}</option>)}</select></label>
+    {!on && open && <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 10, padding: 14, borderRadius: 14, border: `1px solid ${C.border}`, background: C.card }}>
+      <label><span style={lab}>Login MT5</span><input value={login} onChange={(e) => setLogin(e.target.value)} inputMode="numeric" autoComplete="off" style={fld} /></label>
+      <label><span style={lab}>Serveur</span><input value={server} onChange={(e) => setServer(e.target.value)} placeholder="ex. ClickFunded-Server" autoComplete="off" style={fld} /></label>
+      <label><span style={lab}>Mot de passe investisseur</span><input value={pw} onChange={(e) => setPw(e.target.value)} type="password" autoComplete="off" style={fld} /></label>
       <div style={{ gridColumn: "1 / -1", display: "flex", gap: 8, justifyContent: "flex-end" }}>
         <button onClick={() => setOpen(false)} style={{ ...btn.ghost, padding: "10px 16px" }}>Annuler</button>
-        <button disabled={busy || !token || !acc} onClick={connect} style={{ ...btn.primary, padding: "10px 20px", opacity: busy || !token || !acc ? 0.5 : 1 }}>{busy ? "Connexion…" : "Se connecter"}</button>
+        <button disabled={busy || !login || !server || !pw} onClick={() => call(true)} style={{ ...btn.primary, padding: "10px 20px", opacity: busy || !login || !server || !pw ? 0.5 : 1 }}>{busy ? "Connexion…" : "Se connecter"}</button>
       </div>
     </div>}
-    {st && <div style={{ fontSize: 12.5, color: C.amber }}>{st}</div>}
+    {st && <div style={{ fontSize: 12.5, color: st.includes("✓") ? C.teal : st.startsWith("Erreur") || st.includes("introuvable") ? C.amber : C.textMuted }}>{st}</div>}
   </div>;
 }
 function TlLogo({ size = 40 }) { return <svg width={size} height={size} viewBox="0 0 447 447" style={{ flexShrink: 0, display: "block", borderRadius: size * 0.24 }} aria-label="TradeLocker"><rect width="447" height="447" fill="#000" /><path fill="#fff" d="M82 82h283v70h-42v-28H124v28H82zM82 295h42v28h199v-28h42v70H82z" /></svg>; }
@@ -8518,8 +8575,12 @@ async function tlSyncCore(a, trades, setSt = () => {}, months = 6) {
   tlApiSet({ ...tlApiGet(), lastSync: Date.now() });
   return `${rows.length} ordres lus · ${Object.keys(m).length} positions${ex ? ` · ${ex} heures de sortie ajoutées` : ""} ✓`;
 }
+/* garder la session TradeLocker ouverte : on renouvelle le jeton à l'ouverture puis toutes les 20 min (aucun mot de passe stocké) */
+async function tlKeepAlive() { const c = tlApiGet(); if (!c.refresh) return; const base = `https://${c.env === "demo" ? "demo" : "live"}.tradelocker.com/backend-api`;
+  try { const rr = await fetch(base + "/auth/jwt/refresh", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ refreshToken: c.refresh }) }); if (rr.ok) { const j = await rr.json(); tlApiSet({ ...tlApiGet(), token: j.accessToken, refresh: j.refreshToken || c.refresh, alive: Date.now() }); } } catch (e) {} }
+function useTlKeepAlive() { useEffect(() => { tlKeepAlive(); const t = setInterval(tlKeepAlive, 20 * 60e3); const v = () => { if (document.visibilityState === "visible") tlKeepAlive(); }; document.addEventListener("visibilitychange", v); return () => { clearInterval(t); document.removeEventListener("visibilitychange", v); }; }, []); }
 /* synchro automatique à l'ouverture (au plus une fois par heure), toujours en lecture seule */
-function useTlAutoSync(trades) { useEffect(() => { const c = tlApiGet(); if (!c.auto || !c.token || !c.accId || !(c.accs || []).length) return; if (Date.now() - (c.lastSync || 0) < 3600e3) return;
+function useTlAutoSync(trades) { useTlKeepAlive(); useEffect(() => { const c = tlApiGet(); if (!c.auto || !c.token || !c.accId || !(c.accs || []).length) return; if (Date.now() - (c.lastSync || 0) < 3600e3) return;
   const a = c.accs.find((x) => String(x.id) === String(c.accId)); if (!a) return; const t = setTimeout(() => { tlSyncCore(a, trades, () => {}, 1).then(() => window.dispatchEvent(new Event("tjp-saved"))).catch(() => {}); }, 4000); return () => clearTimeout(t); }, [trades.length > 0]); }
 function TlApiSync({ trades }) {
   const c0 = tlApiGet(); const [env, setEnv] = useState(c0.env || "live"); const [email, setEmail] = useState(c0.email || ""); const [pw, setPw] = useState(""); const [server, setServer] = useState(c0.server || "");
@@ -9059,12 +9120,10 @@ function SettingsPage({ settings, setSettings, accounts, activeAccountId, onSave
       <SettingsSection title="Comptes" icon={Wallet}>
         {(accounts || []).map((a) => <AccountCard key={a.id} acc={a} accounts={accounts} activeAccountId={activeAccountId || accounts?.[0]?.id} onSwitchAccount={onSwitchAccount} onSaveAccounts={onSaveAccounts} />)}
         <AddAccountForm accounts={accounts || []} onSaveAccounts={onSaveAccounts} />
-      </SettingsSection>
-
-      <SettingsSection title="Connexion compte" icon={RefreshCw}>
+        <div style={{ height: 1, background: C.border, margin: "18px 0 16px" }} />
         <TlApiSync trades={trades} />
         <div style={{ height: 1, background: C.border, margin: "16px 0" }} />
-        <Mt5Sync />
+        <Mt5Sync onImport={onImport} />
         {onImport && <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 12, marginTop: 16 }}>
           <div style={{ padding: 14, borderRadius: 14, border: `1px solid ${C.border}`, background: C.card }}><div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 10 }}><TlLogo size={22} /><b style={{ fontSize: 14 }}>Importer une capture</b></div>
             <TlShotImport trades={trades} onImport={onImport} accountId={activeAccountId || accounts?.[0]?.id || null} balance={(accounts || []).find((a) => a.id === activeAccountId)?.balance} /></div>
@@ -11227,7 +11286,7 @@ export default function TradingJournalApp() {
             </div>
           ) : (
             <div style={{ maxWidth: 1600, margin: "0 auto" }}>
-              {view === "dashboard" && <div className="dash-split" style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) 320px", gap: 16, alignItems: "start" }}><div style={{ minWidth: 0 }}><Dashboard extra={null} account={activeAccount} trades={accountTrades} onOpenTrade={openTradeDetail} setView={setView} onStatusChange={updateTradeStatus} initialBalance={initialBalance} /></div><div style={{ display: "flex", flexDirection: "column", gap: 16 }}><PlanBullets onEdit={() => setView("plan")} /><ChallengeHomeCard trades={trades} account={activeAccount} accounts={accounts} onSaveAccounts={saveAccounts} onSwitchAccount={switchAccount} onSettings={() => setView("settings")} /></div></div>}
+              {view === "dashboard" && <div className="dash-split" style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) 320px", gap: 16, alignItems: "start" }}><div style={{ minWidth: 0 }}><Dashboard extra={null} account={activeAccount} trades={accountTrades} onOpenTrade={openTradeDetail} setView={setView} onStatusChange={updateTradeStatus} initialBalance={initialBalance} /></div><div style={{ display: "flex", flexDirection: "column", gap: 16 }}><PlanBullets onEdit={() => setView("plan")} /><ChallengeHomeCard trades={trades} account={activeAccount} accounts={accounts} onSaveAccounts={saveAccounts} onSwitchAccount={switchAccount} onSettings={() => setView("settings")} /><CfFaq account={activeAccount} /></div></div>}
               {view === "backtest" && <BacktestPage trades={trades} appSettings={appSettings} pairs={appSettings.pairs} showToast={showToast} onSave={saveBt} onDelete={deleteBt} />}
               {rpEditId && (() => { const t = trades.find((x) => x.id === rpEditId); return t ? <QuickTradeModal key={t.id} trade={t} appSettings={appSettings} onClose={() => setRpEditId(null)} onPatch={patchTrade} onOpenFull={(x) => { setRpEditId(null); openTradeDetail(x); }} /> : null; })()}
               {view === "trades" && <TradesList trades={accountTrades} appSettings={appSettings} onPatch={patchTrade} onOpen={openTradeDetail} onNew={openNewTrade} onStatusChange={updateTradeStatus} onHome={() => setView("dashboard")} />}
