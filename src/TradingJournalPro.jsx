@@ -1193,6 +1193,7 @@ const TV_SYMS = {
   XAUUSD: { pip: 0.1, pv: 10, dig: 2, sp: 1.5, name: "Gold / U.S. Dollar", file: "xauusd-m15.csv", duka: "xauusd" },
   USOIL: { pip: 0.01, pv: 10, dig: 3, sp: 2, name: "WTI Crude Oil", file: "usoil-m15.csv", duka: "lightcmdusd" },
   USDCHF: { pip: 0.0001, pv: 12.1, dig: 5, sp: 0.5, name: "U.S. Dollar / Swiss Franc", file: "usdchf-m15.csv", duka: "usdchf" }, /* 10 CHF par pip ≈ 12,1 $ */
+  DXY: { pip: 0.01, pv: 10, dig: 3, sp: 0.03, name: "U.S. Dollar Index", file: "dxy-m15.csv", duka: "dollaridxusd" },
 };
 let TV_PAIR = "EURUSD", TV_PIP = 0.0001, TV_PIPVAL = 10, TV_DIG = 5, TV_SPREAD = 0.2;
 function tvSetSym(sym) { const S = TV_SYMS[sym] || TV_SYMS.EURUSD; try { for (const k of Object.keys(TV_AUTOS)) if (k !== sym) delete TV_AUTOS[k]; } catch (e) {} /* un seul marché en mémoire */ TV_PAIR = TV_SYMS[sym] ? sym : "EURUSD"; TV_PIP = S.pip; TV_PIPVAL = S.pv; TV_DIG = S.dig; TV_SPREAD = S.sp; try { localStorage.setItem("tjp_bt_sym", TV_PAIR); } catch (e) {} }
@@ -1296,7 +1297,9 @@ function tvAutoLoad(onMsg) {
     let base = "/"; try { base = (import.meta && import.meta.env && import.meta.env.BASE_URL) || "/"; } catch (e) {}
     try {
       onMsg && onMsg(`Téléchargement de l'historique ${sym} depuis le site…`);
-      const r = await fetch(base + "data/" + TV_SYMS[sym].file); if (!r.ok) return null;
+      const r = await fetch(base + "data/" + TV_SYMS[sym].file);
+      if (!r.ok && sym === "DXY") { const rows = await tvDxySynth(base, onMsg); if (!rows) return null; await tvPut(sym, { rows }); return rows; }
+      if (!r.ok) return null;
       const txt = await r.text(); const rows = tvParse(txt); if (!rows.length) return null;
       rows.sort((a, b) => a[0] - b[0]); await tvPut(sym, { rows }); return rows;
     } catch (e) { return null; }
@@ -1305,6 +1308,20 @@ function tvAutoLoad(onMsg) {
   return P;
 }
 
+/* DXY recalculé avec la formule officielle (ICE) à partir des 6 paires, quand Dukascopy ne donne pas l'indice :
+   50,14348112 × EURUSD^-0,576 × USDJPY^0,136 × GBPUSD^-0,119 × USDCAD^0,091 × USDSEK^0,042 × USDCHF^0,036 */
+const TV_DXY_W = [["eurusd", -0.576], ["usdjpy", 0.136], ["gbpusd", -0.119], ["usdcad", 0.091], ["usdsek", 0.042], ["usdchf", 0.036]];
+async function tvDxySynth(base, onMsg) {
+  onMsg && onMsg("DXY : calcul à partir des 6 paires (EUR, JPY, GBP, CAD, SEK, CHF)…");
+  const maps = []; const miss = [];
+  for (const [f] of TV_DXY_W) { try { const r = await fetch(base + "data/" + f + "-m15.csv"); if (!r.ok) { miss.push(f.toUpperCase()); continue; } const m = new Map(); tvParse(await r.text()).forEach((x) => m.set(x[0], x)); maps.push(m); } catch (e) { miss.push(f.toUpperCase()); } }
+  if (miss.length) { onMsg && onMsg("DXY : il manque " + miss.join(", ") + " dans public/data (fichiers xxx-m15.csv)."); return null; }
+  const out = []; for (const [t, e0] of maps[0]) { let o = 50.14348112, h = o, l = o, c = o, ok = true;
+    for (let i = 0; i < 6; i++) { const x = i ? maps[i].get(t) : e0; if (!x) { ok = false; break; } const w = TV_DXY_W[i][1];
+      o *= Math.pow(x[1], w); c *= Math.pow(x[4], w); h *= Math.pow(w > 0 ? x[2] : x[3], w); l *= Math.pow(w > 0 ? x[3] : x[2], w); }
+    if (ok) out.push([t, +o.toFixed(3), +Math.max(h, o, c).toFixed(3), +Math.min(l, o, c).toFixed(3), +c.toFixed(3)]); }
+  out.sort((a, b) => a[0] - b[0]); return out.length ? out : null;
+}
 /* --- lecture CSV (dukascopy-node, Dukascopy web, HistData, MT4) --- */
 function tvParse(txt) {
   const out = [];
@@ -1494,7 +1511,7 @@ function BacktestLab({ onSave, onDelete, appTrades = [], getApp }) {
   const slP = cfg.slP, setSlP = (v) => setCfg({ ...R.cfg, slP: v });
   const rr = cfg.rr, setRr = (v) => setCfg({ ...R.cfg, rr: v });
   const cap = cfg.cap, setCap = (v) => setCfg({ ...R.cfg, cap: v });
-  const [panel, setPanel] = useState(true); const [repMenu, setRepMenu] = useState(false); const [flash, setFlash] = useState(null);
+  const [panel, setPanel] = useState(true); const [repMenu, setRepMenu] = useState(false); const [lotOv, setLotOv] = useState(null); const [tkMin, setTkMin] = useState(false); const [flash, setFlash] = useState(null);
   const [histM, setHistM] = useState("cur");
   const [barPos, setBarPos] = useState(null);
   const [tab, setTab] = useState("pos");
@@ -1534,7 +1551,7 @@ function BacktestLab({ onSave, onDelete, appTrades = [], getApp }) {
       return { blob, name }; };
   /* photo automatique à la fin d'un trade : SL et TP visibles, rangée dans « Après » du trade du journal backtest */
   const autoShot = (tr) => { const prev = R.selTr; R.selTr = tr; try { rerender(); } catch (e) {}
-    setTimeout(async () => { try { const { blob, name } = await shotBlob(); setTimeout(() => window.dispatchEvent(new CustomEvent("tjp-trade-shot", { detail: { id: tr.appId, slot: "after", blob, name } })), 1500); } catch (e) {} if (R.selTr === tr) R.selTr = prev; }, 180); };
+    setTimeout(async () => { try { let { blob, name } = await shotBlob(); try { const img = await createImageBitmap(blob); const k = Math.min(1, 1280 / img.width); const cv = document.createElement("canvas"); cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k); cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height); blob = await new Promise((ok) => cv.toBlob(ok, "image/jpeg", 0.72)); name = name.replace(/\.png$/, ".jpg"); } catch (e) {} setTimeout(() => window.dispatchEvent(new CustomEvent("tjp-trade-shot", { detail: { id: tr.appId, slot: "after", blob, name } })), 1500); } catch (e) {} if (R.selTr === tr) R.selTr = prev; }, 180); };
   const snap = async (slot) => { setCamM(false); try { const { blob, name } = await shotBlob();
       const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
       const rt = [...R.trades].reverse().find((x) => x.real && x.realId && !x.noBE);
@@ -1897,7 +1914,7 @@ function BacktestLab({ onSave, onDelete, appTrades = [], getApp }) {
     const entry = opt.entry ?? mkt; const type = Math.abs(entry - mkt) < TV_PIP * 0.3 ? "mkt" : (side > 0) === (entry < mkt) ? "lmt" : "stp";
     const dist = (opt.sl ? slP : autoDist()) * TV_PIP;
     const sl = opt.sl ?? entry - side * dist, tp = opt.tp ?? entry + side * Math.abs(entry - sl) * rr;
-    const lots = lotsFor(Math.abs(entry - sl) / TV_PIP); /* calcul automatique : stake % (1 % par défaut), SL, paire, prix */
+    const lots = opt.lots ?? lotsFor(Math.abs(entry - sl) / TV_PIP); /* calcul automatique : stake % (1 % par défaut), SL, paire, prix */
     if (R.seq == null) R.seq = Math.max(0, ...R.trades.map((x) => x.no || 0));
     R.seq += 1;
     const tr = { id: Date.now() + Math.random(), no: R.seq, pd: [], riskPct: R.cfg.risk, type, side, entry, sl, tp, sl0: sl, lots, status: type === "mkt" ? "open" : "pending", openT: R.rows[R.ci][0], placedT: R.rows[R.ci][0], anchorT: Math.min(opt.at ?? R.rows[R.ci][0], R.rows[R.ci][0]), tf: TV_TFLAB[tf] };
@@ -2145,7 +2162,20 @@ function BacktestLab({ onSave, onDelete, appTrades = [], getApp }) {
           c.fillStyle = col; c.beginPath(); c.arc(xb, yb, 4, 0, Math.PI * 2); c.fill(); c.font = "600 11px " + TV_FONT; c.fillText(tr.realUsd != null ? (tr.realUsd >= 0 ? "+" : "") + Math.round(tr.realUsd) + " $ (réel)" : "sortie réelle", xb + 7, yb - 6); c.restore(); } }
       if (tr.status === "closed" && (!R.cfg.showClosed || tr.hidden) && R.selTr !== tr && !tr.real) continue; /* trade réel rejoué : il reste affiché avec son SL / TP de départ */ /* TP / SL / BE : la boîte disparaît du graphique, le trade reste dans Replay Trading */
       const B = tradeBox(tr); if (!B || B.ye === null) continue; const { x1, x2, ye, ys, yt } = B;
-      const closed = tr.status === "closed"; c.globalAlpha = closed ? 0.5 : 1;
+      const closed = tr.status === "closed";
+      if (!closed) { /* style TradeLocker : lignes pointillées sur toute la largeur + montant en $ qui suit la ligne */
+        const W = cw - (R.chart ? R.chart.priceScale("right").width() : 60); const usd = (px) => ((px - tr.entry) * tr.side / TV_PIP) * TV_PIPVAL * tr.lots;
+        const money = (v) => (v >= 0 ? "+" : "-") + "US$" + Math.abs(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        const line = (y, col, dash) => { c.strokeStyle = col; c.lineWidth = 1; c.setLineDash(dash); c.beginPath(); c.moveTo(0, Math.round(y) + 0.5); c.lineTo(W, Math.round(y) + 0.5); c.stroke(); c.setLineDash([]); };
+        const tag = (y, txt, col, x0) => { c.font = "600 12px " + TV_FONT; const w = c.measureText(txt).width + 14, h = 20, yy = Math.round(y - h / 2); c.fillStyle = "#111317"; c.fillRect(x0, yy, w, h); c.strokeStyle = col; c.lineWidth = 1; c.strokeRect(x0 + 0.5, yy + 0.5, w - 1, h - 1); c.fillStyle = col; c.textBaseline = "middle"; c.fillText(txt, x0 + 7, yy + h / 2 + 0.5); c.textBaseline = "alphabetic"; return w; };
+        const pl = tr.status === "open" ? usd(tr.side > 0 ? bid() : ask()) : null; const drag = R.drag && R.drag.tr === tr ? R.drag.kind : null;
+        line(ye, "#8B8F98", [2, 3]); line(ys, "#F23645", [6, 4]); line(yt, "#22C55E", [6, 4]);
+        tag(ye, pl == null ? `En attente · ${tr.lots.toFixed(2)} lot` : `${money(pl)}  ·  ${tr.lots.toFixed(2)} lot`, pl == null ? "#8B8F98" : pl >= 0 ? "#22C55E" : "#F23645", 8);
+        const ds = Math.abs(tr.sl - tr.entry) < 0.05 * TV_PIP; tag(ys, ds ? "SL  BE" : `SL  ${money(usd(tr.sl))}`, "#F23645", 8 + (drag === "sl" ? 0 : 0));
+        tag(yt, `TP  ${money(usd(tr.tp))}`, "#22C55E", 8);
+        R.trLabBottom = R.trLabBottom || {}; R.trLabBottom[tr.id] = Math.max(ys, yt) + 36;
+        continue; }
+      c.globalAlpha = closed ? 0.5 : 1;
       c.fillStyle = "rgba(8,153,129,0.18)"; c.fillRect(x1, Math.min(ye, yt), x2 - x1, Math.abs(yt - ye));
       c.fillStyle = "rgba(242,54,69,0.18)"; c.fillRect(x1, Math.min(ye, ys), x2 - x1, Math.abs(ys - ye));
       if (tr.status === "open") { const xn = Math.min(x2, tToX(now)), pn = tr.side > 0 ? bid() : ask(), yn = pToY(pn); c.fillStyle = (pn - tr.entry) * tr.side >= 0 ? "rgba(8,153,129,0.22)" : "rgba(242,54,69,0.22)"; c.fillRect(x1, Math.min(ye, yn), xn - x1, Math.abs(yn - ye)); c.setLineDash([4, 4]); c.strokeStyle = "#787b86"; c.lineWidth = 1; c.beginPath(); c.moveTo(x1, ye); c.lineTo(xn, yn); c.stroke(); c.setLineDash([]); }
@@ -2335,7 +2365,7 @@ function BacktestLab({ onSave, onDelete, appTrades = [], getApp }) {
         const near = (hx, hy) => Math.abs(x - hx) < 8 && Math.abs(y - hy) < 8;
         if (near(B.x1, B.yt)) return { tr, kind: "tp" }; if (near(B.x1, B.ys)) return { tr, kind: "sl" };
         if (near(B.x1, B.ye)) return { tr, kind: "move" }; if (near(B.x2, B.ye)) return { tr, kind: "end" };
-        if (x < B.x1 - 4 || x > B.x2 + 4) continue;
+        if (tr.status === "closed" && (x < B.x1 - 4 || x > B.x2 + 4)) continue;
         if (Math.abs(B.yt - y) < 5) return { tr, kind: "tp" }; if (Math.abs(B.ys - y) < 5) return { tr, kind: "sl" };
         if (tr.status === "pending" && Math.abs(B.ye - y) < 5) return { tr, kind: "move" };
       }
@@ -2594,6 +2624,7 @@ function BacktestLab({ onSave, onDelete, appTrades = [], getApp }) {
   const tfName = TV_TFS.find((x) => x[1] === tf)[0];
   const sep = <span style={{ width: 1, height: 24, background: TV.border, margin: "0 4px" }} />;
   const inp = { border: `1px solid ${TV.border}`, borderRadius: 4, padding: "4px 6px", fontSize: 13, width: 70, color: TV.text, background: "#fff" };
+  const tlBtn = { border: "1px solid #2A2D35", borderRadius: 5, background: "transparent", color: "#E8EAED", padding: "4px 10px", fontSize: 11.5, fontWeight: 700, cursor: "pointer", fontFamily: "inherit" };
   const priceBox = (side) => (
     <button onClick={() => order(side)} style={{ background: side > 0 ? TV.blue : TV.red, color: "#fff", border: "none", borderRadius: 4, padding: "3px 10px", cursor: "pointer", textAlign: "center", lineHeight: 1.15, minWidth: 74 }}>
       <div style={{ fontSize: 14, fontWeight: 600 }}>{R.rows ? (side > 0 ? ask() : bid()).toFixed(TV_DIG) : "—"}</div><div style={{ fontSize: 11 }}>{side > 0 ? "BUY" : "SELL"}</div>
@@ -2879,6 +2910,31 @@ function BacktestLab({ onSave, onDelete, appTrades = [], getApp }) {
             {sessM && <TvBtn title="Jour suivant : saute à la prochaine session" onClick={() => goSession(sessM, true)} style={{ padding: "5px 6px", fontWeight: 700 }}>{TvIco.jump}</TvBtn>}
           </div>
           ); return cfg.repTop && repSlot ? createPortal(bar, repSlot) : bar; })()}
+          {/* ticket d'ordre façon TradeLocker : SELL / lots (auto 1 %) / BUY */}
+          {R.rows && cfg.showBS !== false && <TvTick ms={400} render={() => { const d = autoDist(); const autoL = tvLots(balance(), R.cfg.risk, d); const L = lotOv ?? autoL; const mg = (L * TV_PIPVAL / TV_PIP * bid()) / 100; const eq = balance(); const G = "#22C55E", Rd = "#F23645", mu = "#8B8F98";
+            const bt = (sd) => <button onClick={() => order(sd, lotOv != null ? { lots: lotOv } : {})} style={{ flex: "0 0 92px", height: 44, border: "none", borderRadius: 6, background: sd > 0 ? "#3FB668" : "#F06A6A", color: sd > 0 ? "#06240F" : "#2B0606", fontFamily: "inherit", fontSize: 15, fontWeight: 800, cursor: "pointer" }}>{sd > 0 ? "BUY" : "SELL"}</button>;
+            const stp = (k) => setLotOv(Math.max(0.01, Math.round(((lotOv ?? autoL) + k) * 100) / 100));
+            return <div onMouseDown={(e) => e.stopPropagation()} style={{ position: "absolute", left: 56, bottom: 40, zIndex: 8, width: 380, maxWidth: "calc(100% - 120px)", background: "#111317", color: "#E8EAED", border: "1px solid #2A2D35", borderRadius: 10, fontFamily: "Inter, -apple-system, sans-serif", boxShadow: "0 10px 30px rgba(0,0,0,.35)" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "8px 10px", borderBottom: "1px solid #23262E" }}>
+                <b style={{ fontSize: 13, flex: 1 }}>{TV_PAIR}</b>
+                <span style={{ fontSize: 10.5, fontWeight: 800, border: "1px solid #3A3D45", borderRadius: 5, padding: "4px 8px" }}>MARKET</span>
+                <span style={{ fontSize: 10.5, fontWeight: 800, background: "#1C1F25", borderRadius: 5, padding: "4px 8px" }}>RISK {String(R.cfg.risk || 1).replace(".", ",")} %</span>
+                <span style={{ fontSize: 10.5, fontWeight: 800, background: "#1C1F25", borderRadius: 5, padding: "4px 8px", color: Rd }}>SL {Math.round(d)}p</span>
+                <span style={{ fontSize: 10.5, fontWeight: 800, background: "#1C1F25", borderRadius: 5, padding: "4px 8px", color: G }}>TP {String(rr).replace(".", ",")}R</span>
+                <button onClick={() => setTkMin(!tkMin)} aria-label={tkMin ? "Ouvrir le ticket" : "Réduire le ticket"} style={{ border: "none", background: "#1C1F25", color: "#E8EAED", borderRadius: 5, width: 24, height: 22, cursor: "pointer" }}><svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true" style={{ transform: tkMin ? "rotate(180deg)" : "none" }}><path d="M3 7.5 6 4.5l3 3" /></svg></button>
+              </div>
+              {!tkMin && <>
+              <div className="tnum" style={{ display: "flex", justifyContent: "space-between", padding: "7px 10px 4px", fontSize: 12.5 }}><b style={{ color: Rd }}>{bid().toFixed(TV_DIG)}</b><span style={{ color: mu }}>Marge : US${mg.toFixed(2)} / {((mg / eq) * 100).toFixed(2)} %</span><b style={{ color: G }}>{ask().toFixed(TV_DIG)}</b></div>
+              <div style={{ display: "flex", gap: 8, padding: "4px 10px 10px", alignItems: "stretch" }}>
+                {bt(-1)}
+                <div style={{ flex: 1, display: "flex", alignItems: "center", border: "1px solid #2A2D35", borderRadius: 6 }}>
+                  <button onClick={() => stp(-0.01)} aria-label="Moins de lots" style={{ border: "none", background: "transparent", color: "#E8EAED", fontSize: 18, width: 34, height: "100%", cursor: "pointer" }}>−</button>
+                  <div className="tnum" style={{ flex: 1, textAlign: "center", lineHeight: 1.1 }}><div style={{ fontSize: 15, fontWeight: 700 }}>{L.toFixed(2)}</div><div style={{ fontSize: 10.5, color: lotOv != null ? "#F5A623" : mu, cursor: lotOv != null ? "pointer" : "default" }} onClick={() => setLotOv(null)} title={lotOv != null ? "Revenir au calcul auto 1 %" : ""}>{lotOv != null ? "lots · auto ↺" : "lots · auto"}</div></div>
+                  <button onClick={() => stp(0.01)} aria-label="Plus de lots" style={{ border: "none", background: "transparent", color: "#E8EAED", fontSize: 18, width: 34, height: "100%", cursor: "pointer" }}>+</button>
+                </div>
+                {bt(1)}
+              </div></>}
+            </div>; }} />}
           {/* boutons de l'échelle : A = ajustement auto, » = revenir aux dernières bougies */}
           <div style={{ position: "absolute", right: 4, bottom: 32, zIndex: 6, display: "flex", gap: 4 }}>
             <button title="Revenir aux dernières bougies" onClick={() => R.chart.timeScale().scrollToRealTime()} style={{ width: 26, height: 22, border: `1px solid ${TV.border}`, borderRadius: 4, background: "#fff", cursor: "pointer", fontSize: 13, color: TV.text, padding: 0 }}>»</button>
@@ -2910,9 +2966,9 @@ function BacktestLab({ onSave, onDelete, appTrades = [], getApp }) {
       {/* panneau Replay Trading */}
       <div className={zen && zenTr ? "" : "zh"} style={{ borderTop: `4px solid ${TV.hover}`, flexShrink: 0 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 4, padding: "2px 8px", overflowX: "auto" }}>
-          <TvBtn onClick={() => setPanel((p) => !p)} style={{ fontWeight: 600 }}><Rewind size={15} />Téléphone {unseen > 0 && <span style={{ background: TV.blue, color: "#fff", borderRadius: 10, fontSize: 11, fontWeight: 700, padding: "1px 6px" }}>{unseen}</span>}<ChevronDown size={14} style={{ transform: panel ? "none" : "rotate(180deg)" }} /></TvBtn>
+          <TvBtn onClick={() => setPanel((p) => !p)} style={{ fontWeight: 600 }}><Rewind size={15} />Trading {unseen > 0 && <span style={{ background: TV.blue, color: "#fff", borderRadius: 10, fontSize: 11, fontWeight: 700, padding: "1px 6px" }}>{unseen}</span>}<ChevronDown size={14} style={{ transform: panel ? "none" : "rotate(180deg)" }} /></TvBtn>
           {sep}
-          {[["pos", `Positions (${opened.length})`], ["hist", `Historique (${closed.length})`], ["stats", "Statistiques"]].map(([id, n]) => <TvBtn key={id} active={panel && tab === id} onClick={() => { setTab(id); setPanel(true); if (id === "hist") setUnseen(0); }}>{n}{id === "hist" && unseen > 0 && <span style={{ background: TV.blue, color: "#fff", borderRadius: 10, fontSize: 11, fontWeight: 700, padding: "1px 6px", marginLeft: 2 }}>{unseen}</span>}</TvBtn>)}
+          {/* onglets déplacés dans le panneau TradeLocker */}
           {sep}
           {[["NFP", "news", "nfp", "Emploi américain (NFP), 8h30 NY"], ["CPI", "cpi", "cpi", "Inflation (CPI), 8h30 NY"], ["FOMC", "fomc", "fomc", "Décision de la Fed (FOMC), 14h00 NY"]].map(([n, k, ic, title]) => {
             const now = R.rows ? R.rows[R.ci][0] : 0; const nx = R.rows ? newsList().find((x) => x.n === n && x.t >= now) : null; const soon = nx && nx.t - now <= 86400;
@@ -2926,61 +2982,49 @@ function BacktestLab({ onSave, onDelete, appTrades = [], getApp }) {
 <select value={R.rows ? tvYear(R.rows[R.ci][0]) : ""} onChange={(e) => { jumpTo(e.target.value + "-01-02"); e.target.blur(); }} title="Changer d'année (les positions restent ouvertes)" style={{ border: "none", background: "transparent", fontSize: 13, fontWeight: 700, color: TV.text, cursor: "pointer" }}>{years.map((y) => <option key={y} value={y}>{y}</option>)}</select>
           <span style={{ fontSize: 13, whiteSpace: "nowrap" }}>Solde <b>{tvMoney(balance())}</b> · Équité <b>{tvMoney(balance() + upnl)}</b> · P&L ouvert <b style={{ color: upnl >= 0 ? TV.green : TV.red }}>{tvMoney(upnl)}</b></span>
         </div>
-        {!panel && <button onClick={() => setPanel(true)} style={{ position: "absolute", right: 14, bottom: 56, zIndex: 30, border: "none", borderRadius: 99, background: "#1A1A1C", color: "#F2F3F5", padding: "9px 14px", fontSize: 13, fontWeight: 700, cursor: "pointer", fontFamily: "inherit", boxShadow: "0 8px 24px rgba(0,0,0,.3)" }}>Afficher le téléphone</button>}
+        {/* TradeLocker : panneau du bas (Positions / En attente / Fermées / Statistiques) */}
         {panel && (() => {
-          const hist = [...(R.archive || []), ...closed].slice().sort((a, b) => (b.closeT || b.openT) - (a.closeT || a.openT)).slice(0, 60);
+          const hist = [...(R.archive || []), ...closed].slice().sort((a, b) => (b.closeT || b.openT) - (a.closeT || a.openT)).slice(0, 200);
+          const live = opened.filter((t) => t.status === "open"), pend = opened.filter((t) => t.status !== "open");
           const plOf = (t) => (t.status === "open" ? (((t.side > 0 ? bid() : ask()) - t.entry) * t.side / TV_PIP) * TV_PIPVAL * t.lots : 0);
-          const n2 = (v) => (v >= 0 ? "" : "-") + Math.abs(v).toFixed(2); const k = { color: "#A1A1A6" };
-          const row = (key, l1, l2, val, sub, col, bar, extra) => <div key={key} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, padding: "10px 14px 10px 11px", borderBottom: "1px solid #1C1C1E", borderLeft: `3px solid ${bar || "transparent"}` }}>
-            <div style={{ minWidth: 0 }}><div style={{ fontSize: 14.5, fontWeight: 700 }}>{l1}</div><div style={{ fontSize: 12.5, color: "#A1A1A6", marginTop: 3 }}>{l2}</div>{extra}</div>
-            <div style={{ textAlign: "right", flexShrink: 0 }}><div style={{ fontSize: 16, fontWeight: 800, color: col }}>{val}</div><div style={{ fontSize: 11, color: "#A1A1A6", marginTop: 3 }}>{sub}</div></div></div>;
-          const pb = { border: "none", borderRadius: 7, padding: "4px 9px", fontSize: 11.5, fontWeight: 700, cursor: "pointer", fontFamily: "inherit", background: "#2C2C2E", color: "#F2F3F5" };
-          return <div onMouseDown={(e) => e.stopPropagation()} style={{ position: "absolute", right: 14, bottom: 56, zIndex: 30, width: 290, height: "min(560px, calc(100% - 90px))", boxSizing: "border-box", borderRadius: 42, background: "#1A1A1C", padding: 9, boxShadow: "0 24px 70px rgba(0,0,0,.45), inset 0 0 0 2px #2C2C2E", fontFamily: "Inter, -apple-system, sans-serif" }}>
-            <div style={{ position: "relative", width: "100%", height: "100%", borderRadius: 37, background: "#000", color: "#F2F3F5", overflow: "hidden", display: "flex", flexDirection: "column" }}>
-              <div style={{ position: "absolute", top: 9, left: "50%", marginLeft: -46, width: 92, height: 26, borderRadius: 99, background: "#0A0A0A" }} />
-              <div style={{ display: "flex", justifyContent: "space-between", padding: "13px 24px 0", fontSize: 13, fontWeight: 700 }}><span>{curT.slice(11, 16)}</span><button onClick={() => setPanel(false)} aria-label="Fermer le téléphone" style={{ border: "none", background: "transparent", color: "#A1A1A6", cursor: "pointer", fontSize: 14, padding: 0 }}>✕</button></div>
-              <div style={{ display: "flex", justifyContent: "center", padding: "20px 12px 10px" }}><div style={{ display: "flex", background: "#1C1C1E", borderRadius: 9, padding: 3, fontSize: 12, fontWeight: 600 }}>
-                {[["pos", "Positions"], ["hist", "Historique"], ["defi", "Défi"], ["stats", "Stats"]].map(([id, n]) => <button key={id} onClick={() => { setTab(id); if (id === "hist") setUnseen(0); }} style={{ border: "none", cursor: "pointer", fontFamily: "inherit", fontSize: 11.5, fontWeight: 600, padding: "6px 9px", borderRadius: 7, background: tab === id ? "#3A3A3C" : "transparent", color: tab === id ? "#F2F3F5" : "#A1A1A6" }}>{n}</button>)}
-              </div></div>
-              <div className="tnum" style={{ padding: "2px 14px 10px", display: "grid", gridTemplateColumns: "1fr auto", gap: "5px 10px", fontSize: 12.5, borderBottom: "1px solid #1C1C1E" }}>
-                <span style={k}>Solde</span><b style={{ textAlign: "right" }}>{n2(balance())}</b>
-                <span style={k}>Équité</span><b style={{ textAlign: "right", color: upnl >= 0 ? "#4D9FFF" : "#FF5A5A" }}>{n2(balance() + upnl)}</b>
-                <span style={k}>P&L ouvert</span><b style={{ textAlign: "right", color: upnl >= 0 ? "#4D9FFF" : "#FF5A5A" }}>{n2(upnl)}</b>
-              </div>
-              <div className="tnum" style={{ flex: 1, overflowY: "auto" }}>
-                {tab === "pos" && (opened.length ? opened.map((t) => { const pl = plOf(t); return row(t.id, <>{TV_PAIR} <span style={{ color: t.side > 0 ? "#4D9FFF" : "#FF5A5A" }}>{t.side > 0 ? "buy" : "sell"} {t.lots.toFixed(2)}</span></>, `${t.entry.toFixed(TV_DIG)} → ${(t.side > 0 ? bid() : ask()).toFixed(TV_DIG)}`, t.status === "open" ? n2(pl) : "en attente", `SL ${t.sl.toFixed(TV_DIG)} · TP ${t.tp.toFixed(TV_DIG)}`, pl >= 0 ? "#4D9FFF" : "#FF5A5A", t.status === "open" ? (pl >= 0 ? "#22C55E" : "#FF5A5A") : null,
-                  <div style={{ display: "flex", gap: 6, marginTop: 7 }}>{t.status === "open" && <button style={pb} onClick={() => toBE(t)}>BE</button>}<button style={pb} onClick={() => closeOne(t)}>{t.status === "open" ? "Fermer" : "Annuler"}</button><button style={{ ...pb, color: "#FF5A5A" }} onClick={() => delTrade(t)} aria-label="Supprimer"><Trash2 size={12} /></button></div>); })
-                  : <div style={{ padding: 18, fontSize: 13, color: "#A1A1A6", textAlign: "center" }}>Aucune position</div>)}
-                {tab === "hist" && (hist.length ? hist.map((t) => { const be = tvIsBE(t); return row(t.id, <>{TV_PAIR} <span style={{ color: t.side > 0 ? "#4D9FFF" : "#FF5A5A" }}>{t.side > 0 ? "buy" : "sell"} {t.lots.toFixed(2)}</span></>, `${t.entry.toFixed(TV_DIG)} → ${t.exit.toFixed(TV_DIG)}`, n2(t.pnl || 0), `${tvFmtTime(t.closeT || t.openT, R.tz, "full")} · ${t.reason === "SL" && be ? "BE" : t.reason}`, be ? "#A1A1A6" : (t.pnl || 0) >= 0 ? "#4D9FFF" : "#FF5A5A"); })
-                  : <div style={{ padding: 18, fontSize: 13, color: "#A1A1A6", textAlign: "center" }}>Aucun trade fermé</div>)}
-                {tab === "defi" && (() => { let g = {}; try { g = JSON.parse(localStorage.getItem("tjp_bt_game") || "{}"); } catch (e) {}
-                  const days = (g.days || []).slice().sort(); let st = 0; for (let d = new Date(); ; d.setDate(d.getDate() - 1)) { const k = d.toISOString().slice(0, 10); if (days.includes(k)) st++; else if (st || k !== new Date().toISOString().slice(0, 10)) break; }
-                  const xp = g.xp || 0, lvl = Math.floor(Math.sqrt(xp / 50)) + 1, lo = 50 * (lvl - 1) ** 2, hi = 50 * lvl ** 2;
-                  const prof = gw - gl, tgt = cap * 0.06, now = R.rows ? R.rows[R.ci][0] : 0, dayK = (t) => tvNyIso(t).slice(0, 10);
-                  const dayPl = closed.filter((t) => t.closeT && dayK(t.closeT) === dayK(now)).reduce((a, t) => a + (t.pnl || 0), 0) + Math.min(0, upnl); const dLim = cap * 0.03;
-                  const ddPct = Math.min(100, Math.max(0, (-dayPl / dLim) * 100)); const pass = prof >= tgt, fail = -dayPl >= dLim || balance() + upnl <= cap * 0.97;
-                  const last = closed.slice(-12), grade = (() => { if (!last.length) return "—"; const sc = last.filter((t) => t.r > 0).length / last.length * 50 + Math.min(30, Math.max(0, last.reduce((a, t) => a + t.r, 0) * 6)) + (last.every((t) => t.sl0 || t.sl) ? 20 : 0); return sc >= 85 ? "A+" : sc >= 72 ? "A" : sc >= 60 ? "B" : sc >= 45 ? "C" : sc >= 30 ? "D" : "F"; })();
-                  const barc = (pct, col) => <div style={{ height: 8, borderRadius: 99, background: "#1C1C1E", overflow: "hidden", marginTop: 6 }}><div style={{ width: Math.max(0, Math.min(100, pct)) + "%", height: "100%", background: col, borderRadius: 99, transition: "width .5s" }} /></div>;
-                  const tile = (v, l, c) => <div style={{ background: "#1C1C1E", borderRadius: 12, padding: "10px 6px", textAlign: "center" }}><div style={{ fontSize: 19, fontWeight: 800, color: c }}>{v}</div><div style={{ fontSize: 10, fontWeight: 700, color: "#A1A1A6", marginTop: 2 }}>{l}</div></div>;
-                  return <div style={{ padding: "8px 14px", display: "flex", flexDirection: "column", gap: 12 }}>
-                    {(pass || fail) && <div style={{ textAlign: "center", padding: "10px", borderRadius: 12, fontWeight: 800, fontSize: 14, background: pass ? "rgba(34,197,94,.15)" : "rgba(255,90,90,.15)", color: pass ? "#22C55E" : "#FF5A5A" }}>{pass ? "Challenge réussi ✓" : "Limite de perte touchée"}</div>}
-                    <div><div style={{ display: "flex", justifyContent: "space-between", fontSize: 12.5 }}><span style={{ color: "#A1A1A6" }}>Objectif +6 %</span><b>{n2(prof)} / {Math.round(tgt)}</b></div>{barc((prof / tgt) * 100, "#22C55E")}</div>
-                    <div><div style={{ display: "flex", justifyContent: "space-between", fontSize: 12.5 }}><span style={{ color: "#A1A1A6" }}>Perte du jour (3 %)</span><b>{n2(Math.min(0, dayPl))} / −{Math.round(dLim)}</b></div>{barc(ddPct, ddPct > 66 ? "#FF5A5A" : "#FF9F43")}</div>
-                    <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 6 }}>{tile("Niv. " + lvl, xp + " XP", "#F2F3F5")}{tile(st + " j", "SÉRIE", "#FF9F43")}{tile(grade, "NOTE", "#4D9FFF")}</div>
-                    <div><div style={{ display: "flex", justifyContent: "space-between", fontSize: 11.5, color: "#A1A1A6" }}><span>Niveau {lvl}</span><span>{hi - xp} XP avant niveau {lvl + 1}</span></div>{barc(((xp - lo) / (hi - lo)) * 100, "#4D9FFF")}</div>
-                  </div>; })()}
-                {tab === "stats" && <div style={{ padding: "6px 14px", display: "grid", gridTemplateColumns: "1fr auto", gap: "9px 10px", fontSize: 13 }}>
-                  <span style={k}>Profit</span><b style={{ textAlign: "right", color: gw - gl >= 0 ? "#4D9FFF" : "#FF5A5A" }}>{n2(gw - gl)}</b>
-                  <span style={k}>Rendement</span><b style={{ textAlign: "right" }}>{(((gw - gl) / cap) * 100).toFixed(2)} %</b>
-                  <span style={k}>Trades</span><b style={{ textAlign: "right" }}>{closed.length}</b>
-                  <span style={k}>Winrate</span><b style={{ textAlign: "right" }}>{closed.length ? ((wins.length / closed.length) * 100).toFixed(1) + " %" : "—"}</b>
-                </div>}
-              </div>
-              <div style={{ padding: "10px 12px", display: "grid", gridTemplateColumns: "1fr 1fr", gap: 7 }}>
-                <button onClick={() => order(-1)} style={{ height: 46, border: "none", borderRadius: 10, background: "#FF5A5A", color: "#fff", fontFamily: "inherit", fontSize: 13.5, fontWeight: 800, cursor: "pointer" }}>SELL {R.rows ? bid().toFixed(TV_DIG) : ""}</button>
-                <button onClick={() => order(1)} style={{ height: 46, border: "none", borderRadius: 10, background: "#4D9FFF", color: "#fff", fontFamily: "inherit", fontSize: 13.5, fontWeight: 800, cursor: "pointer" }}>BUY {R.rows ? ask().toFixed(TV_DIG) : ""}</button>
-              </div>
-              <div style={{ width: 110, height: 5, borderRadius: 99, background: "#F2F3F5", margin: "0 auto 8px" }} />
+          const us = (v) => (v < 0 ? "-" : "") + "US$" + Math.abs(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+          const usdAt = (t, px) => ((px - t.entry) * t.side / TV_PIP) * TV_PIPVAL * t.lots;
+          const mUsed = live.reduce((a, t) => a + (t.lots * TV_PIPVAL / TV_PIP * t.entry) / 100, 0); const eq = balance() + upnl;
+          const G = "#22C55E", Rd = "#F23645", mu = "#8B8F98", bd = "1px solid #23262E";
+          const met = (l, v, col) => <div style={{ minWidth: 0 }}><div style={{ fontSize: 10.5, fontWeight: 700, color: mu, letterSpacing: 0.3 }}>{l}</div><div className="tnum" style={{ fontSize: 13.5, fontWeight: 600, color: col || "#E8EAED", marginTop: 2, whiteSpace: "nowrap" }}>{v}</div></div>;
+          const side = (t) => <span style={{ fontSize: 10, fontWeight: 800, padding: "2px 5px", borderRadius: 3, background: t.side > 0 ? "rgba(34,197,94,.2)" : "rgba(242,54,69,.2)", color: t.side > 0 ? G : Rd }}>{t.side > 0 ? "BUY" : "SELL"}</span>;
+          const pill = (v) => <span className="tnum" style={{ fontSize: 12.5, fontWeight: 700, padding: "2px 7px", borderRadius: 4, background: v >= 0 ? "rgba(34,197,94,.16)" : "rgba(242,54,69,.16)", color: v >= 0 ? G : Rd }}>{(v >= 0 ? "+" : "") + us(v)}</span>;
+          const tabs = [["pos", "Positions", live.length], ["pend", "En attente", pend.length], ["hist", "Positions fermées"], ["stats", "Statistiques"]];
+          const card = (t) => { const pl = plOf(t), cur = t.side > 0 ? bid() : ask(); return <div key={t.id} style={{ background: "#16181D", border: bd, borderRadius: 8, overflow: "hidden" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", padding: "10px 12px", borderBottom: bd }}>
+              <div><div style={{ fontSize: 13.5, fontWeight: 700 }}>{TV_PAIR}</div><div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 4, fontSize: 12.5 }}>{side(t)}<b>{t.lots.toFixed(2)}</b><span style={{ color: mu }}>Lots</span></div></div>
+              <div style={{ textAlign: "right" }}>{t.status === "open" ? pill(pl) : <span style={{ fontSize: 12, color: mu }}>En attente</span>}</div></div>
+            <div className="tnum" style={{ display: "grid", gridTemplateColumns: "1fr auto 1fr", alignItems: "center", gap: 6, padding: "8px 12px", borderBottom: bd, fontSize: 12.5 }}>
+              <div><div style={{ color: mu, fontSize: 11 }}>Prix d'entrée</div><b>{t.entry.toFixed(TV_DIG)}</b><div style={{ color: mu, fontSize: 10.5 }}>{tvFmtTime(t.openT || t.placedT, R.tz, "full")}</div></div><span style={{ color: mu }}>→</span>
+              <div style={{ textAlign: "right" }}><div style={{ color: mu, fontSize: 11 }}>Prix actuel</div><b style={{ color: pl >= 0 ? G : Rd }}>{cur.toFixed(TV_DIG)}</b></div></div>
+            <div className="tnum" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6, padding: "8px 12px", fontSize: 12.5 }}>
+              <div><div style={{ color: mu, fontSize: 10.5, fontWeight: 700 }}>STOP LOSS</div>{t.sl.toFixed(TV_DIG)} / <span style={{ color: Rd }}>{us(usdAt(t, t.sl))}</span></div>
+              <div><div style={{ color: mu, fontSize: 10.5, fontWeight: 700 }}>TAKE PROFIT</div>{t.tp.toFixed(TV_DIG)} / <span style={{ color: G }}>{us(usdAt(t, t.tp))}</span></div></div>
+            <div style={{ display: "flex", gap: 6, padding: "0 12px 10px" }}>{t.status === "open" && <button onClick={() => toBE(t)} style={tlBtn}>BE</button>}<button onClick={() => closeOne(t)} style={tlBtn}>{t.status === "open" ? "Fermer" : "Annuler"}</button><button onClick={() => delTrade(t)} aria-label="Supprimer" style={{ ...tlBtn, color: Rd }}><Trash2 size={12} /></button></div>
+          </div>; };
+          const th = { textAlign: "left", fontWeight: 600, color: mu, fontSize: 11.5, padding: "6px 10px", whiteSpace: "nowrap" }, td = { padding: "7px 10px", borderTop: bd, whiteSpace: "nowrap", fontSize: 12.5 };
+          return <div onMouseDown={(e) => e.stopPropagation()} style={{ background: "#0F1115", color: "#E8EAED", fontFamily: "Inter, -apple-system, sans-serif", borderTop: bd }}>
+            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "6px 22px", padding: "0 12px", borderBottom: bd }}>
+              <div style={{ display: "flex", gap: 2 }}>{tabs.map(([id, l, n]) => <button key={id} onClick={() => { setTab(id); if (id === "hist") setUnseen(0); }} style={{ border: "none", background: "transparent", color: tab === id ? "#fff" : mu, fontFamily: "inherit", fontSize: 13.5, fontWeight: 600, padding: "11px 10px 9px", cursor: "pointer", borderBottom: `2px solid ${tab === id ? "#fff" : "transparent"}` }}>{l}{n != null && <span style={{ marginLeft: 6, fontSize: 11, background: "#2A2D35", borderRadius: 4, padding: "1px 6px" }}>{n}</span>}</button>)}</div>
+              <div style={{ flex: 1 }} />
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "6px 22px", padding: "6px 0" }}>{met("SOLDE", us(balance()))}{met("PROFIT & PERTE", us(upnl), upnl >= 0 ? G : Rd)}{met("ÉQUITÉ", us(eq))}{met("MARGE UTILISÉE", us(mUsed))}{met("MARGE DISPONIBLE", us(eq - mUsed))}</div>
+              <button onClick={() => setPanel(false)} aria-label="Masquer le panneau" style={{ border: "none", background: "transparent", color: mu, cursor: "pointer", fontSize: 14 }}>✕</button>
+            </div>
+            <div style={{ height: 230, overflow: "auto", padding: 10 }}>
+              {(tab === "pos" || tab === "pend") && ((tab === "pos" ? live : pend).length ? <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(300px, 1fr))", gap: 10 }}>{(tab === "pos" ? live : pend).map(card)}</div> : <div style={{ color: mu, padding: 16, fontSize: 13 }}>{tab === "pos" ? "Aucune position ouverte" : "Aucun ordre en attente"}</div>)}
+              {tab === "hist" && (hist.length ? <table className="tnum" style={{ width: "100%", borderCollapse: "collapse" }}><thead><tr>{["Instrument", "Entrée", "Sens", "Lots", "Prix d'entrée", "SL", "TP", "Sortie", "Prix de sortie", "Type", "P&L", "R"].map((h) => <th key={h} style={th}>{h}</th>)}</tr></thead>
+                <tbody>{hist.map((t) => { const be = tvIsBE(t); return <tr key={t.id} onClick={() => { R.selTr = t; rerender(); }} style={{ cursor: "pointer" }}><td style={td}><b>{TV_PAIR}</b></td><td style={td}>{tvFmtTime(t.openT, R.tz, "full")}</td><td style={{ ...td, color: t.side > 0 ? G : Rd, fontWeight: 700 }}>{t.side > 0 ? "BUY" : "SELL"}</td><td style={td}>{t.lots.toFixed(2)}</td><td style={td}>{t.entry.toFixed(TV_DIG)}</td><td style={td}>{(t.sl0 ?? t.sl).toFixed(TV_DIG)}</td><td style={td}>{t.tp.toFixed(TV_DIG)}</td><td style={td}>{tvFmtTime(t.closeT, R.tz, "full")}</td><td style={td}>{t.exit.toFixed(TV_DIG)}</td><td style={td}>{be ? "Break-even" : t.reason === "TP" ? "Take Profit" : t.reason === "SL" ? "Stop Loss" : t.reason}</td><td style={{ ...td, color: be ? mu : t.pnl >= 0 ? G : Rd, fontWeight: 700 }}>{us(t.pnl || 0)}</td><td style={{ ...td, color: be ? mu : t.r >= 0 ? G : Rd }}>{(t.r >= 0 ? "+" : "") + (t.r || 0).toFixed(2)}</td></tr>; })}</tbody></table>
+                : <div style={{ color: mu, padding: 16, fontSize: 13 }}>Aucune position fermée</div>)}
+              {tab === "stats" && <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))", gap: 10 }}>
+                {[["P&L net", us(gw - gl), gw - gl >= 0 ? G : Rd], ["Rendement", (((gw - gl) / cap) * 100).toFixed(2) + " %"], ["Trades", closed.length], ["Taux de réussite", closed.length ? ((wins.length / closed.length) * 100).toFixed(1) + " %" : "—"], ["Profit factor", gl ? (gw / gl).toFixed(2) : "—"], ["R total", (closed.reduce((a, t) => a + (t.r || 0), 0)).toFixed(2) + " R"]].map(([k, v, col]) =>
+                  <div key={k} style={{ background: "#16181D", border: bd, borderRadius: 8, padding: "10px 12px" }}><div style={{ color: mu, fontSize: 11, fontWeight: 700 }}>{k.toUpperCase()}</div><div className="tnum" style={{ fontSize: 17, fontWeight: 700, color: col || "#E8EAED", marginTop: 4 }}>{v}</div></div>)}
+                {(R.years || []).slice().sort((a, b) => b.year - a.year).map((y) => <div key={y.year} style={{ background: "#16181D", border: bd, borderRadius: 8, padding: "10px 12px" }}><div style={{ color: mu, fontSize: 11, fontWeight: 700 }}>{y.year} ({y.n})</div><div className="tnum" style={{ fontSize: 17, fontWeight: 700, color: (y.pnl || 0) >= 0 ? G : Rd, marginTop: 4 }}>{us(y.pnl || 0)}</div></div>)}
+              </div>}
             </div>
           </div>;
         })()}
@@ -5529,7 +5573,7 @@ function TagsSettings({ trades = [] }) {
 }
 
 /* ===== Simulation : et si j'avais laissé courir jusqu'au SL ou au TP ? (bougies M15 réelles) ===== */
-const tvSimSym = (p) => { const u = String(p || "").toUpperCase().replace(/\.PRO$/, ""); const m = { SPX500: "US500", SP500: "US500", SPX: "US500", ES: "US500", US100: "NAS100", NDX: "NAS100", USTEC: "NAS100", NQ: "NAS100", NAS: "NAS100", WTI: "USOIL", XTIUSD: "USOIL", CL: "USOIL", OIL: "USOIL", GOLD: "XAUUSD", "XAUUSD.PRO": "XAUUSD" }; const k = m[u] || u; return TV_SYMS[k] ? k : null; };
+const tvSimSym = (p) => { const u = String(p || "").toUpperCase().replace(/\.PRO$/, ""); const m = { USDX: "DXY", DX: "DXY", DOLLARIDX: "DXY", SPX500: "US500", SP500: "US500", SPX: "US500", ES: "US500", US100: "NAS100", NDX: "NAS100", USTEC: "NAS100", NQ: "NAS100", NAS: "NAS100", WTI: "USOIL", XTIUSD: "USOIL", CL: "USOIL", OIL: "USOIL", GOLD: "XAUUSD", "XAUUSD.PRO": "XAUUSD" }; const k = m[u] || u; return TV_SYMS[k] ? k : null; };
 /* seuls les trades fermés à la main se rejouent : SL, TP ou BE touchés = résultat déjà connu */
 /* sortie collée au SL ou au TP (0,02 % du prix) = touché, même si le type de clôture n'est pas connu (anciens imports) */
 const tvHitLevel = (t) => { const e = Number(t.entryPrice), x = Number(t.exitPrice); if (!e || !x) return false; const tol = e * 0.0002; return [t.stopLoss, t.takeProfit].some((v) => v != null && v !== "" && Math.abs(Number(v) - x) <= tol); };
@@ -10731,11 +10775,19 @@ function BacktestPage(props) {
 
       </div>
       <div style={{ display: tab === "chart" ? "block" : "none" }}><BacktestLabMemo key={symKey} {...stable} /></div>
-      {tab === "stats" && <><BtWipe trades={props.trades} onDelete={props.onDelete} /><SimpleStats trades={props.trades.filter((t) => t.accountId === BT_ACC)} /><div style={{ height: 18 }} /><BacktestView {...props} /></>}
+      {tab === "stats" && <><BtWipe trades={props.trades} onDelete={props.onDelete} /><BtTradesList trades={props.trades.filter((t) => t.accountId === BT_ACC)} /><BacktestView {...props} /></>}
     </div>
   );
 }
 
+/* mes trades du backtest, en haut du journal (les 20 derniers, puis « tout afficher ») */
+function BtTradesList({ trades }) {
+  const [all, setAll] = useState(false); const L = trades.slice().sort((a, b) => new Date(b.entryTime) - new Date(a.entryTime)); if (!L.length) return null;
+  return <div style={{ marginBottom: 18 }}>
+    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}><div style={{ fontSize: 16, fontWeight: 800 }}>Mes trades <span style={{ color: C.textMuted, fontWeight: 600 }}>({L.length})</span></div>{L.length > 20 && <button onClick={() => setAll(!all)} style={{ ...btn.ghost, fontSize: 12 }}>{all ? "Réduire" : "Tout afficher"}</button>}</div>
+    <DayGroups list={all ? L : L.slice(0, 20)} onOpen={() => {}} />
+  </div>;
+}
 /* Saisie & stats : tout supprimer l'historique du backtest */
 function BtWipe({ trades = [], onDelete }) {
   const [sure, setSure] = useState(false); const L = trades.filter((t) => t.accountId === BT_ACC);
@@ -11355,7 +11407,7 @@ export default function TradingJournalApp() {
     if (Object.keys(todo).length) setTimeout(() => window.dispatchEvent(new CustomEvent("tjp-initial-sl", { detail: todo })), 300); }, [trades.length]);
   /* photo prise dans le replay : envoyée au stockage (Supabase), sinon gardée en JPEG compressé */
   useEffect(() => { const h = async (e) => { const d = e.detail || {}; if (!d.id || !d.blob) return; const key = d.slot === "before" ? "screenshotBefore" : "screenshotAfter";
-      try { const url = await uploadToStorage(new File([d.blob], d.name || "replay.png", { type: "image/png" })); patchTrade(d.id, { [key]: url }); }
+      try { const url = await uploadToStorage(new File([d.blob], d.name || "replay.png", { type: d.blob.type || "image/png" })); patchTrade(d.id, { [key]: url }); }
       catch (er) { try { const img = await createImageBitmap(d.blob); const k = Math.min(1, 3200 / img.width); const cv = document.createElement("canvas"); cv.width = img.width * k; cv.height = img.height * k; cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height); patchTrade(d.id, { [key]: cv.toDataURL("image/jpeg", 0.92) }); } catch (er2) {} } };
     window.addEventListener("tjp-trade-shot", h); return () => window.removeEventListener("tjp-trade-shot", h); }, []);
   const [rpEditId, setRpEditId] = useState(null);
