@@ -1993,7 +1993,7 @@ function BacktestLab({ onSave, onDelete, appTrades = [], getApp }) {
     R.selTr = tg; R.dirty = 1; rerender(); };
   useEffect(() => { try { if (!localStorage.getItem("tjp_bt_beoff1")) { localStorage.setItem("tjp_bt_beoff1", "1"); if (R.cfg && R.cfg.autoBE) setCfg({ ...R.cfg, autoBE: false }); } } catch (e) {} }, []); /* BE automatique désactivé par défaut */
   /* SL par défaut en pips : réglage ou 10 % de la hauteur visible */
-  const autoDist = () => { let d = slP; try { if (boxRef.current && R.series) { const h = boxRef.current.clientHeight - 30, top = yToP(0), bot = yToP(h); if (top != null && bot != null) d = Math.max(d, Math.round(((top - bot) * 0.1) / TV_PIP * 10) / 10); } } catch (e) {} return d; };
+  const autoDist = () => { let d = slP; try { const B = R.agg && R.agg.bars; if (B && R.k > 5) { let hi = -1e9, lo = 1e9; for (let i = Math.max(0, R.k - 20); i <= R.k; i++) { const b = B[i]; if (!b) continue; if (b.high > hi) hi = b.high; if (b.low < lo) lo = b.low; } if (hi > lo) d = Math.max(d, Math.round(((hi - lo) * 0.35) / TV_PIP * 10) / 10); } } catch (e) {} return d; }; /* SL / TP par défaut : d'après les dernières bougies, jamais d'après le zoom */
   function order(side, opt = {}) {
     if (!R.rows) return;
     const CK = R.cfg.check || {}; if (((CK.on && (CK.items || []).length) || R.cfg.tpanel !== false) && !opt.chk && !opt.bot && R.setChk) { R.setChk({ side, opt }); return; } /* panneau rapide du trade */ /* check-list avant d'entrer */
@@ -2149,7 +2149,13 @@ function BacktestLab({ onSave, onDelete, appTrades = [], getApp }) {
     if (S.fvg) for (const f of st.fvg) { const xa = X(f.i - 1), xb = f.end != null ? X(f.end) : cw; const ya = pY(f.top), yb = pY(f.bot); c.fillStyle = f.up ? "rgba(8,153,129,0.10)" : "rgba(242,54,69,0.10)"; c.fillRect(xa, ya, xb - xa, yb - ya); c.fillStyle = f.up ? TV.green : TV.red; c.fillText(f.up ? "BISI " + lab : "SIBI " + lab, Math.min(xb, cw) - 62, (ya + yb) / 2 + 4); }
     if (S.swings) for (const w of st.sw) { const x = X(w.i), y = pY(w.p); if (x < 0 || x > cw) continue; c.fillStyle = "#787b86"; c.beginPath(); if (w.hi) { c.moveTo(x, y - 6); c.lineTo(x - 4, y - 12); c.lineTo(x + 4, y - 12); } else { c.moveTo(x, y + 6); c.lineTo(x - 4, y + 12); c.lineTo(x + 4, y + 12); } c.fill(); }
     if (S.eq) for (const q of st.eq) { const xa = X(q.i0), xb = X(q.i1), y = pY(q.p); c.strokeStyle = "#9c27b0"; c.setLineDash([2, 3]); c.beginPath(); c.moveTo(xa, y); c.lineTo(xb, y); c.stroke(); c.setLineDash([]); c.fillStyle = "#9c27b0"; c.fillText(q.hi ? "EQH" : "EQL", (xa + xb) / 2 - 12, q.hi ? y - 5 : y + 13); }
-    for (const b of st.bos) { if (!(b.k === "MSS" ? S.mss : S.bos)) continue; const xa = X(b.i0), xb = X(b.i1), y = pY(b.p); if (xb < 0) continue; const col = b.k === "MSS" ? TV_STRUCT.MSS : TV_STRUCT.BOS; c.strokeStyle = col; c.setLineDash(b.k === "MSS" ? [] : [4, 3]); c.beginPath(); c.moveTo(xa, y); c.lineTo(xb, y); c.stroke(); c.setLineDash([]); c.fillStyle = col; const t = b.k + " " + lab; c.fillText(t, (xa + xb) / 2 - c.measureText(t).width / 2, b.up ? y - 4 : y + 12); }
+    /* MSS / BOS façon TradingView : trait fin du swing à la cassure, petit libellé centré, pas de chevauchement, seulement les plus récents */
+    { const shown = []; const L = st.bos.filter((b) => (b.k === "MSS" ? S.mss : S.bos)).slice(-6); c.font = "10px " + TV_FONT;
+      for (const b of L) { const xa = X(b.i0), xb = X(b.i1), y = pY(b.p); if (xa == null || xb == null || y == null || xb < 0 || xa > cw) continue; const col = b.k === "MSS" ? TV_STRUCT.MSS : TV_STRUCT.BOS;
+        c.strokeStyle = col; c.globalAlpha = 0.9; c.lineWidth = 1; c.setLineDash(b.k === "MSS" ? [] : [3, 3]); c.beginPath(); c.moveTo(Math.round(xa), Math.round(y) + 0.5); c.lineTo(Math.round(xb), Math.round(y) + 0.5); c.stroke(); c.setLineDash([]);
+        const t = b.k, w = c.measureText(t).width; let lx = (xa + xb) / 2 - w / 2, ly = b.up ? y - 4 : y + 11;
+        if (shown.some((r) => Math.abs(r.x - lx) < w + 6 && Math.abs(r.y - ly) < 11)) { c.globalAlpha = 1; continue; } shown.push({ x: lx, y: ly });
+        c.fillStyle = col; c.fillText(t, lx, ly); c.globalAlpha = 1; } }
   }
 
   R.drawStructX = drawStructure; R.missListX = () => missList();
@@ -2266,8 +2272,8 @@ function BacktestLab({ onSave, onDelete, appTrades = [], getApp }) {
         continue; }
       c.globalAlpha = closed ? 0.5 : 1;
       /* pas de TP / pas de SL : pas de zone verte / rouge (sinon un grand rectangle part jusqu'en haut du graphique) */
-      if (!tr.tpOff) { c.fillStyle = "rgba(8,153,129,0.18)"; c.fillRect(x1, Math.min(ye, yt), x2 - x1, Math.abs(yt - ye)); }
-      if (!tr.slOff) { c.fillStyle = "rgba(242,54,69,0.18)"; c.fillRect(x1, Math.min(ye, ys), x2 - x1, Math.abs(ys - ye)); }
+      if (!tr.tpOff) { c.fillStyle = "rgba(41,98,255,0.16)"; c.fillRect(x1, Math.min(ye, yt), x2 - x1, Math.abs(yt - ye)); }
+      if (!tr.slOff) { c.fillStyle = "rgba(242,54,69,0.16)"; c.fillRect(x1, Math.min(ye, ys), x2 - x1, Math.abs(ys - ye)); }
       if (tr.status === "open") { const xn = Math.min(x2, tToX(now)), pn = tr.side > 0 ? bid() : ask(), yn = pToY(pn); c.fillStyle = (pn - tr.entry) * tr.side >= 0 ? "rgba(8,153,129,0.22)" : "rgba(242,54,69,0.22)"; c.fillRect(x1, Math.min(ye, yn), xn - x1, Math.abs(yn - ye)); c.setLineDash([4, 4]); c.strokeStyle = "#787b86"; c.lineWidth = 1; c.beginPath(); c.moveTo(x1, ye); c.lineTo(xn, yn); c.stroke(); c.setLineDash([]); }
       if (closed) { c.setLineDash([4, 4]); c.strokeStyle = "#787b86"; c.lineWidth = 1; c.beginPath(); c.moveTo(x1, ye); c.lineTo(tToX(tr.closeT), pToY(tr.exit)); c.stroke(); c.setLineDash([]); }
       c.strokeStyle = TV.text; c.lineWidth = 1; c.beginPath(); c.moveTo(x1, ye); c.lineTo(x2, ye); c.stroke();
@@ -2308,7 +2314,7 @@ function BacktestLab({ onSave, onDelete, appTrades = [], getApp }) {
         c.beginPath(); c.moveTo(0, yy); c.lineTo(x1, yy); c.moveTo(x2, yy); c.lineTo(cw, yy); c.stroke(); c.setLineDash([]);
       }
       if (!closed) {
-        tagList.push([tr.tp, TV.green], [tr.entry, "#787b86"], [tr.sl, TV.red]);
+        tagList.push(...(tr.tpOff ? [] : [[tr.tp, "#2962ff"]]), [tr.entry, "#787b86"], ...(tr.slOff ? [] : [[tr.sl, TV.red]]));
         /* poignées : carrés TP / SL dans le coin gauche, ronds à l'entrée (gauche = déplacer, droite = longueur) */
         const sq = (x, y) => { c.fillStyle = "#fff"; c.strokeStyle = TV.blue; c.lineWidth = 1.5; c.fillRect(x - 5, y - 5, 10, 10); c.strokeRect(x - 5, y - 5, 10, 10); };
         const ci = (x, y) => { c.fillStyle = "#fff"; c.strokeStyle = TV.blue; c.lineWidth = 1.5; c.beginPath(); c.arc(x, y, 5, 0, 7); c.fill(); c.stroke(); };
@@ -2836,6 +2842,7 @@ function BacktestLab({ onSave, onDelete, appTrades = [], getApp }) {
               {it(`Supprimer ${dr.length} dessin${dr.length > 1 ? "s" : ""}`, delD, !dr.length)}
               {it(`Supprimer ${ind.length} indicateur${ind.length > 1 ? "s" : ""}`, delI, !ind.length)}
               {it(`Supprimer ${dr.length} dessin${dr.length > 1 ? "s" : ""} & ${ind.length} indicateur${ind.length > 1 ? "s" : ""}`, () => { delD(); delI(); if (dr.length || ind.length) setMsg("Dessins et indicateurs supprimés"); }, !dr.length && !ind.length)}
+              {(() => { const all = [...(R.archive || []), ...R.trades]; return it(<span style={{ color: all.length ? TV.red : undefined }}>Supprimer tous les trades ({all.length})</span>, () => { if (!window.confirm(`Supprimer les ${all.length} trades de cette session ? Ils seront aussi retirés de Saisie & stats.`)) return; all.forEach((t) => delTrade(t, false)); R.selTr = null; R.dirty = 1; setMsg(all.length + " trades supprimés"); rerender(); }, !all.length); })()}
               <div style={{ borderTop: `1px solid ${TV.hover}`, margin: "6px 0" }} />
               <div onClick={() => { const v = !trLock; setTrLock(v); try { localStorage.setItem("tjp_tv_trlock", v ? "1" : "0"); } catch (e) {} }} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 16, padding: "8px 16px", fontSize: 14, cursor: "pointer" }}>Toujours supprimer les dessins verrouillés<span style={{ width: 36, height: 20, borderRadius: 10, background: trLock ? "#131722" : "#c3c6ce", position: "relative", flexShrink: 0 }}><span style={{ position: "absolute", top: 2, left: trLock ? 18 : 2, width: 16, height: 16, borderRadius: 8, background: "#fff" }} /></span></div>
             </div></>; })()}</div>}
@@ -2882,6 +2889,7 @@ function BacktestLab({ onSave, onDelete, appTrades = [], getApp }) {
               {it(`Supprimer ${dr.length} dessin${dr.length > 1 ? "s" : ""}`, delD, !dr.length)}
               {it(`Supprimer ${ind.length} indicateur${ind.length > 1 ? "s" : ""}`, delI, !ind.length)}
               {it(`Supprimer ${dr.length} dessin${dr.length > 1 ? "s" : ""} & ${ind.length} indicateur${ind.length > 1 ? "s" : ""}`, () => { delD(); delI(); if (dr.length || ind.length) setMsg("Dessins et indicateurs supprimés"); }, !dr.length && !ind.length)}
+              {(() => { const all = [...(R.archive || []), ...R.trades]; return it(<span style={{ color: all.length ? TV.red : undefined }}>Supprimer tous les trades ({all.length})</span>, () => { if (!window.confirm(`Supprimer les ${all.length} trades de cette session ? Ils seront aussi retirés de Saisie & stats.`)) return; all.forEach((t) => delTrade(t, false)); R.selTr = null; R.dirty = 1; setMsg(all.length + " trades supprimés"); rerender(); }, !all.length); })()}
               <div style={{ borderTop: `1px solid ${TV.hover}`, margin: "6px 0" }} />
               <div onClick={() => { const v = !trLock; setTrLock(v); try { localStorage.setItem("tjp_tv_trlock", v ? "1" : "0"); } catch (e) {} }} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 16, padding: "8px 16px", fontSize: 14, cursor: "pointer" }}>Toujours supprimer les dessins verrouillés<span style={{ width: 36, height: 20, borderRadius: 10, background: trLock ? "#131722" : "#c3c6ce", position: "relative", flexShrink: 0 }}><span style={{ position: "absolute", top: 2, left: trLock ? 18 : 2, width: 16, height: 16, borderRadius: 8, background: "#fff" }} /></span></div>
             </div></>; })()}</div>
@@ -3757,8 +3765,8 @@ function TvMini({ pos, rows, ci, getAgg, min, setMin, trades, tz, cfg, blind, R,
         if (!tr.slOff) { sh = ys != null && Math.abs(ys - ye) < 20 ? ew : 0; tg(ys, `SL ${money(usd(tr.sl))}`, "#F23645"); } if (!tr.tpOff) { sh = yt != null && Math.abs(yt - ye) < 20 ? ew : 0; tg(yt, `TP ${money(usd(tr.tp))}`, "#22C55E"); }
         S.trBoxes.push({ tr, X1: 0, X2: W, ye, ys: tr.slOff ? null : ys, yt: tr.tpOff ? null : yt }); continue; }
       g.globalAlpha = closed ? 0.5 : 1;
-      if (yt != null && !tr.tpOff) { g.fillStyle = "rgba(8,153,129,0.18)"; g.fillRect(X1, Math.min(ye, yt), X2 - X1, Math.abs(yt - ye)); }
-      if (ys != null && !tr.slOff) { g.fillStyle = "rgba(242,54,69,0.18)"; g.fillRect(X1, Math.min(ye, ys), X2 - X1, Math.abs(ys - ye)); }
+      if (yt != null && !tr.tpOff) { g.fillStyle = "rgba(41,98,255,0.16)"; g.fillRect(X1, Math.min(ye, yt), X2 - X1, Math.abs(yt - ye)); }
+      if (ys != null && !tr.slOff) { g.fillStyle = "rgba(242,54,69,0.16)"; g.fillRect(X1, Math.min(ye, ys), X2 - X1, Math.abs(ys - ye)); }
       if (tr.status === "pending") { g.setLineDash([4, 3]); }
       g.strokeStyle = TV.text; g.lineWidth = 1; g.beginPath(); g.moveTo(X1, Math.round(ye) + 0.5); g.lineTo(X2, Math.round(ye) + 0.5); g.stroke(); g.setLineDash([]); g.globalAlpha = 1;
       S.trBoxes.push({ tr, X1, X2, ye, ys, yt });
