@@ -1272,7 +1272,7 @@ const tvChartOpts = (c, small) => { const dk = !!c.dark; const bg = dk ? (c.bg &
   timeScale: { borderColor: dk ? "#2a2e39" : c.lnCol || TV.border },
   watermark: { visible: !!c.wmark, text: c.wmText || "", color: "rgba(120,123,134,0.18)", fontSize: 48 },
 }; };
-const tvSeriesOpts = (c0) => { const c = c0.dark && c0.themeOn == null && tvLum(c0.down) < 90 ? { ...c0, down: "#d1d4dc" } : c0; const prec = c.prec && c.prec !== "def" ? +c.prec : TV_DIG; const hid = "rgba(0,0,0,0)"; return {
+const tvSeriesOpts = (c0) => { const c = c0.dark && c0.themeOn == null && tvLum(c0.down) < 90 ? { ...c0, down: "#d1d4dc" } : c0; const prec = c.prec && c.prec !== "def" ? +c.prec : TV_DIG; /* toujours la précision de la paire affichée (5 déc. EURUSD, 3 JPY, 2 or/indices) */ const hid = "rgba(0,0,0,0)"; return {
   upColor: c.body !== false ? c.up : hid, downColor: c.body !== false ? c.down : hid,
   borderVisible: c.bord !== false, borderUpColor: c.bordUp || c.down, borderDownColor: c.bordDn || c.down,
   wickVisible: c.wick !== false, wickUpColor: c.wickUp || c.down, wickDownColor: c.wickDn || c.down,
@@ -1770,7 +1770,7 @@ function BacktestLab({ onSave, onDelete, appTrades = [], getApp }) {
     const data = new Array(R.k + 1);
     for (let i = 0; i < R.k; i++) { const b = R.agg.bars[i]; data[i] = { time: b.time + R.off, open: b.open, high: b.high, low: b.low, close: b.close }; }
     data[R.k] = liveBar();
-    R.series.setData(data);
+    R.series.setData(data); try { R.series.applyOptions({ priceFormat: tvSeriesOpts(R.cfg).priceFormat }); } catch (e) {}
     if (scroll && R.chart) R.chart.timeScale().scrollToRealTime();
     setLegend(liveBar()); rerender();
   }
@@ -2265,8 +2265,9 @@ function BacktestLab({ onSave, onDelete, appTrades = [], getApp }) {
         R.trLabBottom = R.trLabBottom || {}; R.trLabBottom[tr.id] = Math.max(ys, yt) + 36;
         continue; }
       c.globalAlpha = closed ? 0.5 : 1;
-      c.fillStyle = "rgba(8,153,129,0.18)"; c.fillRect(x1, Math.min(ye, yt), x2 - x1, Math.abs(yt - ye));
-      c.fillStyle = "rgba(242,54,69,0.18)"; c.fillRect(x1, Math.min(ye, ys), x2 - x1, Math.abs(ys - ye));
+      /* pas de TP / pas de SL : pas de zone verte / rouge (sinon un grand rectangle part jusqu'en haut du graphique) */
+      if (!tr.tpOff) { c.fillStyle = "rgba(8,153,129,0.18)"; c.fillRect(x1, Math.min(ye, yt), x2 - x1, Math.abs(yt - ye)); }
+      if (!tr.slOff) { c.fillStyle = "rgba(242,54,69,0.18)"; c.fillRect(x1, Math.min(ye, ys), x2 - x1, Math.abs(ys - ye)); }
       if (tr.status === "open") { const xn = Math.min(x2, tToX(now)), pn = tr.side > 0 ? bid() : ask(), yn = pToY(pn); c.fillStyle = (pn - tr.entry) * tr.side >= 0 ? "rgba(8,153,129,0.22)" : "rgba(242,54,69,0.22)"; c.fillRect(x1, Math.min(ye, yn), xn - x1, Math.abs(yn - ye)); c.setLineDash([4, 4]); c.strokeStyle = "#787b86"; c.lineWidth = 1; c.beginPath(); c.moveTo(x1, ye); c.lineTo(xn, yn); c.stroke(); c.setLineDash([]); }
       if (closed) { c.setLineDash([4, 4]); c.strokeStyle = "#787b86"; c.lineWidth = 1; c.beginPath(); c.moveTo(x1, ye); c.lineTo(tToX(tr.closeT), pToY(tr.exit)); c.stroke(); c.setLineDash([]); }
       c.strokeStyle = TV.text; c.lineWidth = 1; c.beginPath(); c.moveTo(x1, ye); c.lineTo(x2, ye); c.stroke();
@@ -2764,7 +2765,7 @@ function BacktestLab({ onSave, onDelete, appTrades = [], getApp }) {
   try { window.__TVQA = { R, pickTool, indList, setCfg, rerender, order: (sd, o = {}) => order(sd, { chk: { qa: 1 }, ...o }), orderUI: order, parse: tvParseTrade, closeOne, step, nextCandle, toggleLvl, goToIndex, setTf, setPlaying }; } catch (e) {} /* accès pour les tests automatiques */
   return (
     <div ref={wrapRef} className={"tvw" + (zen ? " zen" : "")} style={{ position: "relative", background: TV.bg, color: TV.text, border: fs || zen ? "none" : `1px solid ${TV.border}`, borderRadius: fs || zen ? 0 : 6, overflow: "hidden", display: "flex", flexDirection: "column", ...(fs || zen ? { position: "fixed", inset: 0, zIndex: 9999, height: "100vh" } : { height: "calc(100vh - 96px)", minHeight: 560 }), fontFamily: TV_FONT, fontSize: 14 }}>
-      <style>{`.tvw input:not([type=checkbox]):not([type=color]), .tvw select, .tvw textarea { background: #fff !important; color: ${TV.text} !important; -webkit-text-fill-color: ${TV.text} !important; opacity: 1 !important; border: 1px solid ${TV.border} !important; border-radius: 6px !important; box-shadow: none !important; color-scheme: light; } .tvw select[title="Pas de lecture"], .tvw select[title^="Changer"] { border: none !important; padding: 0 2px !important; } .tvw .tv-hidden-date { width: 1px !important; height: 1px !important; min-width: 0 !important; border: none !important; padding: 0 !important; opacity: 0 !important; } .tvw option { color: ${TV.text}; background: #fff; } .tvw td, .tvw th { color: inherit; padding: 4px 6px; } .tvw table { color: ${TV.text}; }`}</style>
+      <style>{`@media (max-width: 600px) { .tvw .bt-stats { display: none !important; } .tvw .tv-leg { font-size: 11.5px !important; } .tvw .tv-leg span { white-space: nowrap; } .tvw .tv-ohlc { font-size: 11px !important; display: block; overflow: hidden; text-overflow: ellipsis; max-width: calc(100vw - 90px); } } .tvw input:not([type=checkbox]):not([type=color]), .tvw select, .tvw textarea { background: #fff !important; color: ${TV.text} !important; -webkit-text-fill-color: ${TV.text} !important; opacity: 1 !important; border: 1px solid ${TV.border} !important; border-radius: 6px !important; box-shadow: none !important; color-scheme: light; } .tvw select[title="Pas de lecture"], .tvw select[title^="Changer"] { border: none !important; padding: 0 2px !important; } .tvw .tv-hidden-date { width: 1px !important; height: 1px !important; min-width: 0 !important; border: none !important; padding: 0 !important; opacity: 0 !important; } .tvw option { color: ${TV.text}; background: #fff; } .tvw td, .tvw th { color: inherit; padding: 4px 6px; } .tvw table { color: ${TV.text}; }`}</style>
           {indOpen && <div style={{ position: "absolute", right: 90, top: 46, zIndex: 60, background: "#fff", border: `1px solid ${TV.border}`, borderRadius: 6, boxShadow: "0 4px 18px rgba(0,0,0,0.16)", padding: "8px 14px", minWidth: 230 }}>
             <div style={{ fontSize: 11, color: TV.muted, marginBottom: 4 }}>★ = afficher dans la légende du graphique</div>
             {indList.map(([n, on, fn]) => <div key={n} style={{ display: "flex", alignItems: "center", gap: 6 }}><span title={indFav.includes(n) ? "Retirer de la légende" : "Ajouter à la légende"} onClick={() => togFav(n)} style={{ cursor: "pointer", fontSize: 16, color: indFav.includes(n) ? "#f5a623" : "#c3c6ce", lineHeight: 1 }}>{indFav.includes(n) ? "★" : "☆"}</span><div style={{ flex: 1 }}>{tvChk(on, fn, n)}</div></div>)}
@@ -2895,7 +2896,7 @@ function BacktestLab({ onSave, onDelete, appTrades = [], getApp }) {
             style={{ position: "absolute", zIndex: 7, ...(v ? { left: `calc(${SP}% - 5px)`, top: 0, bottom: 0, width: 10, cursor: "col-resize" } : { top: `calc(${SP}% - 5px)`, left: 0, right: 0, height: 10, cursor: "row-resize" }), background: "transparent" }} />; })()}
           {!demo && lay[1].length > 0 && !R.active && <div style={{ position: "absolute", ...lay[0], border: `2px solid ${TV.blue}`, pointerEvents: "none", zIndex: 4 }} />}
           {!demo && lay[1].map((pos, i) => <TvMini key={(narrowL ? "1" : cfg.layout) + i} pos={pos} rows={R.rows} ci={R.ci} getAgg={getAgg} min={(cfg.ltf || [])[i] || [240, 15, 1440][i]} setMin={(m) => { const l = [...(cfg.ltf || [240, 15, 1440])]; l[i] = m; setCfg({ ...R.cfg, ltf: l }); }} onActivate={(m) => { const l = [...(cfg.ltf || [240, 15, 1440])]; l[i] = tf; setCfg({ ...R.cfg, ltf: l }); setTf(m); setMsg("Graphique " + (TV_TFS.find((x) => x[1] === m) || [m])[0] + " actif : tu peux dessiner et trader dessus."); }} trades={R.trades} tz={tz} cfg={cfg} blind={TV_BLIND} R={R} />)}
-          {propS && cfg.showBS !== false && <div style={{ position: "absolute", right: 76, top: 10, zIndex: 6, background: "#fff", border: `1px solid ${R.prop.status === "fail" ? TV.red : R.prop.phase >= R.prop.steps ? TV.green : TV.border}`, borderRadius: 8, boxShadow: "0 2px 10px rgba(0,0,0,0.10)", padding: "8px 12px", width: 250, fontSize: 12 }}>
+          {propS && cfg.showBS !== false && <div className="bt-stats" style={{ position: "absolute", right: 76, top: 10, zIndex: 6, background: "#fff", border: `1px solid ${R.prop.status === "fail" ? TV.red : R.prop.phase >= R.prop.steps ? TV.green : TV.border}`, borderRadius: 8, boxShadow: "0 2px 10px rgba(0,0,0,0.10)", padding: "8px 12px", width: 250, fontSize: 12 }}>
             {(() => { const P = R.prop, ph = P.steps === 2 ? ["Phase 1", "Phase 2", "Compte financé"] : ["Challenge", "Compte financé"]; const bar = (v, max, col, lab) => <div style={{ marginTop: 5 }}><div style={{ display: "flex", justifyContent: "space-between", color: TV.muted }}><span>{lab}</span><b style={{ color: TV.text }}>{v.toFixed(2).replace(".", ",")} % / {max} %</b></div><div style={{ height: 5, background: TV.hover, borderRadius: 3, marginTop: 2 }}><div style={{ width: Math.max(0, Math.min(100, (v / max) * 100)) + "%", height: 5, background: col, borderRadius: 3 }} /></div></div>;
               return <>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}><b style={{ fontSize: 13 }}>Prop {tvMoney(P.size).replace(",00", "")}</b><span style={{ fontWeight: 700, color: P.status === "fail" ? TV.red : P.phase >= P.steps ? TV.green : TV.blue }}>{P.status === "fail" ? "Échoué" : ph[P.phase]}</span></div>
@@ -2910,7 +2911,7 @@ function BacktestLab({ onSave, onDelete, appTrades = [], getApp }) {
               </>; })()}
           </div>}
           {!propS && cfg.showBS !== false && R.rows && (() => { const cl = R.trades.filter((t) => t.status === "closed" && !t.bot), pnl = cl.reduce((a, t) => a + t.pnl, 0), w = cl.filter((t) => t.pnl > 0 && !tvIsBE(t)).length, rs = cl.reduce((a, t) => a + (t.r || 0), 0);
-            return <div style={{ position: "absolute", right: 76, top: 10, zIndex: 6, background: "#fff", border: `1px solid ${TV.border}`, borderRadius: 8, boxShadow: "0 2px 10px rgba(0,0,0,0.10)", padding: "8px 12px", width: 210, fontSize: 12, color: TV.text }}>
+            return <div className="bt-stats" style={{ position: "absolute", right: 76, top: 10, zIndex: 6, background: "#fff", border: `1px solid ${TV.border}`, borderRadius: 8, boxShadow: "0 2px 10px rgba(0,0,0,0.10)", padding: "8px 12px", width: 210, fontSize: 12, color: TV.text }}>
               <div style={{ display: "flex", justifyContent: "space-between" }}><span style={{ color: TV.muted }}>Solde</span><b>{tvMoney(balance())}</b></div>
               <div style={{ display: "flex", justifyContent: "space-between", marginTop: 3 }}><span style={{ color: TV.muted }}>P&L</span><b style={{ color: pnl >= 0 ? TV.green : TV.red }}>{pnl >= 0 ? "+" : ""}{tvMoney(pnl)}</b></div>
               <div style={{ display: "flex", justifyContent: "space-between", marginTop: 3 }}><span style={{ color: TV.muted }}>Trades · gagnés</span><b>{cl.length} · {cl.length ? Math.round((w / cl.length) * 100) : 0} %</b></div>
@@ -2989,7 +2990,7 @@ function BacktestLab({ onSave, onDelete, appTrades = [], getApp }) {
             <button onClick={() => fileRef.current.click()} style={{ border: "none", background: TV.text, color: "#fff", borderRadius: 8, padding: "10px 18px", fontSize: 15, fontWeight: 600, cursor: "pointer", fontFamily: TV_FONT }}>Importer mes données</button>
           </div>}
           {/* légende OHLC + SELL / BUY */}
-          <div style={{ position: "absolute", left: 10, top: 6, zIndex: 4, pointerEvents: "none", color: cfg.dark ? "#d1d4dc" : undefined, maxWidth: !narrowL && ["2v", "3c", "3", "3l", "3t"].includes(cfg.layout) ? `calc(${cfg.layout === "3c" ? 33 : SP}% - 80px)` : "calc(100% - 90px)" }}>
+          <div className="tv-leg" style={{ position: "absolute", left: 10, top: 6, zIndex: 4, pointerEvents: "none", color: cfg.dark ? "#d1d4dc" : undefined, maxWidth: !narrowL && ["2v", "3c", "3", "3l", "3t"].includes(cfg.layout) ? `calc(${cfg.layout === "3c" ? 33 : SP}% - 80px)` : "calc(100% - 90px)" }}>
             <div style={{ display: "flex", flexWrap: "wrap", gap: "0 8px", alignItems: "baseline", fontSize: 14 }}>
               {R.rows && (() => { const wk = tvIsoWeek(R.rows[R.ci][0]); const b = ((tvWkLoad()[wk.key] || {}).bias || {})[TV_PAIR] || {}; const bs = TV_BIAS_TF.filter((k) => b[k] && b[k] !== "neutral"); return <span style={{ background: TV.hover, borderRadius: 6, padding: "1px 7px", fontSize: 12, fontWeight: 600, color: TV.muted }}>S{wk.w}{bs.map((k) => <span key={k} style={{ marginLeft: 6, color: b[k] === "bull" ? TV.green : TV.red }}>{k} {b[k] === "bull" ? "▲" : "▼"}</span>)}</span>; })()}
 {cfg.stTitle !== false && <b style={{ fontWeight: 600 }}>{cfg.stTitleMode === "desc" ? TV_SYMS[TV_PAIR].name + " · " + tfName + " · Dukascopy" : TV_PAIR + " · " + tfName}</b>}
@@ -3082,7 +3083,7 @@ function BacktestLab({ onSave, onDelete, appTrades = [], getApp }) {
           {flash && <div key={flash.k} style={{ position: "absolute", left: "50%", top: "38%", zIndex: 40, pointerEvents: "none", animation: "tjpPop 1.9s ease forwards", display: "flex", flexDirection: "column", alignItems: "center", gap: 4, padding: "16px 26px", borderRadius: 18, background: flash.be ? "rgba(30,32,38,.92)" : flash.w ? "rgba(8,153,129,.94)" : "rgba(242,54,69,.94)", color: "#fff", boxShadow: "0 18px 50px rgba(0,0,0,.35)", fontFamily: "Inter, -apple-system, sans-serif" }}>
             <style>{"@keyframes tjpPop{0%{opacity:0;transform:translate(-50%,10px) scale(.85)}12%{opacity:1;transform:translate(-50%,0) scale(1.04)}20%{transform:translate(-50%,0) scale(1)}80%{opacity:1}100%{opacity:0;transform:translate(-50%,-14px) scale(.98)}}"}</style>
             <div style={{ fontSize: 13, fontWeight: 800, letterSpacing: 0.6, opacity: 0.9 }}>{flash.txt.toUpperCase()}</div>
-            <div style={{ fontSize: 30, fontWeight: 800 }}>{(flash.usd >= 0 ? "+" : "−") + Math.abs(flash.usd).toFixed(2)} $</div>
+            <div style={{ fontSize: 30, fontWeight: 800, whiteSpace: "nowrap" }}>{(flash.usd >= 0 ? "+" : "−") + Math.abs(flash.usd).toFixed(2)} $</div>
             <div style={{ fontSize: 13, fontWeight: 700, opacity: 0.9 }}>{(flash.r >= 0 ? "+" : "") + flash.r.toFixed(2)} R</div>
           </div>}
           {msg && <div onClick={() => setMsg("")} style={{ position: "absolute", top: 70, left: "50%", transform: "translateX(-50%)", zIndex: 6, background: TV.text, color: "#fff", padding: "8px 14px", borderRadius: 6, fontSize: 13, cursor: "pointer" }}>{msg}</div>}
@@ -3655,7 +3656,8 @@ function TvLegend({ R }) {
   const [lb, set] = useState(R.legBar || null);
   useEffect(() => { R.setLeg = set; return () => { if (R.setLeg === set) R.setLeg = null; }; }, []);
   const c = R.cfg || {}; if (!lb || c.stVals === false) return null; const prevC = R.agg && R.k > 0 ? R.agg.bars[R.k - 1].close : null; const chg = prevC ? lb.close - prevC : 0; const lcol = chg >= 0 ? TV.green : TV.red;
-  return <span style={{ fontSize: 13, color: lcol }}>O<span>{lb.open.toFixed(TV_DIG)}</span> H{lb.high.toFixed(TV_DIG)} B{lb.low.toFixed(TV_DIG)} C{lb.close.toFixed(TV_DIG)}{c.stChg !== false && <> {chg >= 0 ? "+" : ""}{(chg / TV_PIP).toFixed(1)} ({prevC ? ((chg / prevC) * 100).toFixed(2) : "0.00"}%)</>}</span>;
+  const k = (t) => <span style={{ color: TV.muted }}>{t}</span>;
+  return <span className="tv-ohlc" style={{ fontSize: 13, color: lcol, whiteSpace: "nowrap" }}>{k("O")}{lb.open.toFixed(TV_DIG)} {k("H")}{lb.high.toFixed(TV_DIG)} {k("B")}{lb.low.toFixed(TV_DIG)} {k("C")}{lb.close.toFixed(TV_DIG)}{c.stChg !== false && <> {chg >= 0 ? "+" : ""}{(chg / TV_PIP).toFixed(1)} ({chg >= 0 ? "+" : ""}{prevC ? ((chg / prevC) * 100).toFixed(2) : "0.00"}%)</>}</span>;
 }
 
 /* graphique secondaire synchronisé sur le replay (autre timeframe), comme les dispositions de TradingView */
@@ -3755,8 +3757,8 @@ function TvMini({ pos, rows, ci, getAgg, min, setMin, trades, tz, cfg, blind, R,
         if (!tr.slOff) { sh = ys != null && Math.abs(ys - ye) < 20 ? ew : 0; tg(ys, `SL ${money(usd(tr.sl))}`, "#F23645"); } if (!tr.tpOff) { sh = yt != null && Math.abs(yt - ye) < 20 ? ew : 0; tg(yt, `TP ${money(usd(tr.tp))}`, "#22C55E"); }
         S.trBoxes.push({ tr, X1: 0, X2: W, ye, ys: tr.slOff ? null : ys, yt: tr.tpOff ? null : yt }); continue; }
       g.globalAlpha = closed ? 0.5 : 1;
-      if (yt != null) { g.fillStyle = "rgba(8,153,129,0.18)"; g.fillRect(X1, Math.min(ye, yt), X2 - X1, Math.abs(yt - ye)); }
-      if (ys != null) { g.fillStyle = "rgba(242,54,69,0.18)"; g.fillRect(X1, Math.min(ye, ys), X2 - X1, Math.abs(ys - ye)); }
+      if (yt != null && !tr.tpOff) { g.fillStyle = "rgba(8,153,129,0.18)"; g.fillRect(X1, Math.min(ye, yt), X2 - X1, Math.abs(yt - ye)); }
+      if (ys != null && !tr.slOff) { g.fillStyle = "rgba(242,54,69,0.18)"; g.fillRect(X1, Math.min(ye, ys), X2 - X1, Math.abs(ys - ye)); }
       if (tr.status === "pending") { g.setLineDash([4, 3]); }
       g.strokeStyle = TV.text; g.lineWidth = 1; g.beginPath(); g.moveTo(X1, Math.round(ye) + 0.5); g.lineTo(X2, Math.round(ye) + 0.5); g.stroke(); g.setLineDash([]); g.globalAlpha = 1;
       S.trBoxes.push({ tr, X1, X2, ye, ys, yt });
@@ -3895,6 +3897,7 @@ function TvMini({ pos, rows, ci, getAgg, min, setMin, trades, tz, cfg, blind, R,
     if (!rows || !S.se) return; const A = getAgg(min), k = tvBs(A.start, ci); if (k < 0) return;
     const live = () => { let h = -1e9, l = 1e9; for (let i = A.start[k]; i <= ci; i++) { const r = rows[i]; if (r[2] > h) h = r[2]; if (r[3] < l) l = r[3]; } return { time: A.bars[k].time, open: rows[A.start[k]][1], high: h, low: l, close: rows[ci][4] }; };
     const bar = (b) => ({ time: b.time, open: b.open, high: b.high, low: b.low, close: b.close });
+    try { if (S.se && S.prec !== TV_DIG) { S.prec = TV_DIG; S.se.applyOptions({ priceFormat: tvSeriesOpts(S.R ? S.R.cfg : {}).priceFormat }); } } catch (e) {}
     if (S.A !== A || S.k == null || k < S.k || ci < S.ci) { const data = new Array(k + 1); for (let j = 0; j < k; j++) data[j] = bar(A.bars[j]); data[k] = live(); S.se.setData(data); if (S.A !== A) S.ch.timeScale().scrollToRealTime(); }
     else { for (let j = S.k; j < k; j++) S.se.update(bar(A.bars[j])); S.se.update(live()); }
     S.A = A; S.k = k; S.ci = ci;
