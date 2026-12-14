@@ -1590,7 +1590,7 @@ function BacktestLab({ onSave, onDelete, appTrades = [], getApp }) {
   const [favPos, setFavPos] = useState({ x: 260, y: 40 });
   const [stay, setStay] = useState(false);
   const [sess, setSessS] = useState(tvLoadSess);
-  const [showSet, setShowSet] = useState(false); const [chkQ, setChkQ] = useState(null); R.setChk = setChkQ; const [wkEnd, setWkEnd] = useState(null); R.setWkEnd = setWkEnd;
+  const [showSet, setShowSet] = useState(false); const [setTabQ, setSetTab] = useState(null); const [chkQ, setChkQ] = useState(null); R.setChk = setChkQ; const [wkEnd, setWkEnd] = useState(null); R.setWkEnd = setWkEnd;
   const [camM, setCamM] = useState(false);
   /* appareil photo façon TradingView : graphique + dessins + en-tête, téléchargé et (au choix) rangé dans Avant / Après du trade rejoué */
   const shotBlob = async (small) => {
@@ -2627,7 +2627,7 @@ function BacktestLab({ onSave, onDelete, appTrades = [], getApp }) {
       if (e.shiftKey && key === "f") { e.preventDefault(); setFs((v) => !v); return; }
       if ((key === "delete" || key === "backspace") && sel) { e.preventDefault(); R.redo.push(R.draws.splice(R.sel, 1)[0]); R.sel = -1; R.selOn = null; rerender(); if (R.minis) R.minis.forEach((m) => m.redraw()); return; }
       if (key === "backspace" && !sel && R.cfg.bsUndo !== false && R.draws.length) { e.preventDefault(); R.redo.push(R.draws.pop()); R.sel = -1; R.selOn = null; R.dirty = true; rerender(); if (R.minis) R.minis.forEach((m) => m.redraw()); return; }
-      if (e.key.startsWith("Arrow") && sel && (e.ctrlKey || e.metaKey)) { /* Ctrl + flèches = décaler le dessin sélectionné (→ seul = replay) */
+      if (e.key.startsWith("Arrow") && sel && !e.shiftKey && !e.altKey) { /* comme TradingView : flèches = déplacer le dessin sélectionné (sans dessin sélectionné, → = replay) */
         e.preventDefault(); const dt = e.key === "ArrowRight" ? tfSec() : e.key === "ArrowLeft" ? -tfSec() : 0, dp = e.key === "ArrowUp" ? TV_PIP : e.key === "ArrowDown" ? -TV_PIP : 0;
         sel.pts = sel.pts.map((q) => ({ t: q.t + dt, p: q.p + dp })); rerender(); return;
       }
@@ -2642,6 +2642,9 @@ function BacktestLab({ onSave, onDelete, appTrades = [], getApp }) {
       const alt = { t: "trend", h: "hline", v: "vline", c: "cross", f: "fib" };
       if (e.altKey && alt[key]) { e.preventDefault(); setTool(alt[key]); return; }
       if (e.altKey && key === "g") { e.preventDefault(); openDate(); return; }
+      if (e.altKey && key === "r") { e.preventDefault(); try { R.chart.timeScale().scrollToRealTime(); R.chart.priceScale("right").applyOptions({ autoScale: true }); } catch (er) {} return; } /* Alt+R : réinitialiser le graphique */
+      if (e.altKey && key === "s") { e.preventDefault(); snap(); return; } /* Alt+S : capture */
+      if ((e.ctrlKey || e.metaKey) && (e.key === "/" || e.code === "Slash")) { e.preventDefault(); setSetTab("keys"); setShowSet(true); return; } /* Ctrl+/ : liste des raccourcis */
       if ((e.ctrlKey || e.metaKey) && e.altKey && key === "h") { e.preventDefault(); R.hidden = !R.hidden; rerender(); return; }
       if ((e.ctrlKey || e.metaKey) && key === "c" && sel) { R.clip = JSON.parse(JSON.stringify(sel)); return; }
       if ((e.ctrlKey || e.metaKey) && key === "v" && R.clip) { e.preventDefault(); const c = JSON.parse(JSON.stringify(R.clip)); c.pts = c.pts.map((q) => ({ t: q.t, p: q.p + 5 * TV_PIP })); R.draws.push(c); R.sel = R.draws.length - 1; rerender(); return; }
@@ -3101,7 +3104,7 @@ function BacktestLab({ onSave, onDelete, appTrades = [], getApp }) {
       {drawSet >= 0 && R.draws[drawSet] && <TvDrawSettings tab0={R.drawTab} d={R.draws[drawSet]} onClose={() => setDrawSet(-1)} onApply={(v) => { R.draws[drawSet] = v; setDrawSet(-1); R.dirty = 1; rerender(); if (R.minis) R.minis.forEach((m) => m.redraw()); }} />}
       {chkQ && <TvTradePanel items={(cfg.check || {}).on ? (cfg.check || {}).items || [] : []} side={chkQ.side} bias={R.rows ? ((tvWkLoad()[tvIsoWeek(R.rows[R.ci][0]).key] || {}).bias || {})[TV_PAIR] : null} onClose={() => setChkQ(null)} onGo={(d) => { const q = chkQ; setChkQ(null); order(q.side, { ...q.opt, chk: d.chk || { skip: 1 }, form: d }); }} />}
       {wkEnd && <TvWeekRecap R={R} wk={wkEnd} onClose={() => setWkEnd(null)} onNext={() => { setWkEnd(null); const fl = tvFlatRun(R.rows, R.ci); step(Math.max(1, fl - R.ci)); }} />}
-      {showSet && <TvSettings years={tradedYears()} onClearAll={() => { clearAll(); setShowSet(false); }} curYear={R.rows ? tvYear(R.rows[R.ci][0]) : undefined} onClearYear={(y) => { clearYear(y); setShowSet(false); }} cfg={cfg} onClose={() => setShowSet(false)} onApply={(v) => { setCfg(v); setShowSet(false); }} onLive={(v) => setCfg(v)} onImport={() => fileRef.current.click()} onCloseAll={closeAll} onReset={() => { R.trades = []; R.draws = []; rerender(); }} fav={fav} />}
+      {showSet && <TvSettings years={tradedYears()} onClearAll={() => { clearAll(); setShowSet(false); }} curYear={R.rows ? tvYear(R.rows[R.ci][0]) : undefined} onClearYear={(y) => { clearYear(y); setShowSet(false); }} cfg={cfg} onClose={() => { setShowSet(false); setSetTab(null); }} initTab={setTabQ} onApply={(v) => { setCfg(v); setShowSet(false); setSetTab(null); }} onLive={(v) => setCfg(v)} onImport={() => fileRef.current.click()} onCloseAll={closeAll} onReset={() => { R.trades = []; R.draws = []; rerender(); }} fav={fav} />}
       {showNew && <TvNewSession list={sess.list} onClose={() => setShowNew(false)} onCreate={createSess} onDelete={delSess} />}
       {/* panneau Replay Trading */}
       <div className={zen && zenTr ? "" : "zh"} style={{ borderTop: `4px solid ${TV.hover}`, flexShrink: 0 }}>
@@ -3451,11 +3454,11 @@ function TvDrawSettings({ d: d0, onClose, onApply, tab0 }) {
 /* force un rendu régulier du parent (aperçu des lots qui suit le zoom du graphique) */
 function TvTick({ ms, render }) { const [, f] = useState(0); useEffect(() => { const id = setInterval(() => f((x) => x + 1), ms); return () => clearInterval(id); }, [ms]); return render(); }
 
-function TvSettings({ cfg, onClose, onApply, onLive, onImport, onCloseAll, onReset, years = [], onClearYear, onClearAll, curYear, fav = [] }) {
+function TvSettings({ cfg, onClose, onApply, onLive, onImport, onCloseAll, initTab, onReset, years = [], onClearYear, onClearAll, curYear, fav = [] }) {
   const [sureAll, setSureAll] = useState(false);
   const [cy, setCy] = useState(curYear || years[years.length - 1] || 2010); const [sure, setSure] = useState(false);
   const [d, setD] = useState(() => JSON.parse(JSON.stringify(cfg)));
-  const [tab, setTab] = useState("look"); const nar = typeof window !== "undefined" && window.innerWidth < 600;
+  const [tab, setTab] = useState(initTab || "look"); const nar = typeof window !== "undefined" && window.innerWidth < 600;
   const K = d.kz, set = (fn) => setD((o) => { const n = JSON.parse(JSON.stringify(o)); fn(n); return n; });
   const num = { width: 120, height: 38, border: `1px solid ${TV.border}`, borderRadius: 8, padding: "0 10px", fontSize: 15, color: TV.text, fontFamily: TV_FONT };
   const row = { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, padding: "6px 0", fontSize: 15 };
@@ -3584,6 +3587,8 @@ function TvSettings({ cfg, onClose, onApply, onLive, onImport, onCloseAll, onRes
             {ids.map((id) => <div key={id} style={row}><span style={{ display: "flex", alignItems: "center", gap: 8 }}><TvIcon id={id} />{TV_TOOLS[id].n}</span>
               <input value={letterOf(id).toUpperCase()} maxLength={1} onChange={(e) => { const L = e.target.value.toLowerCase().replace(/[^a-z]/g, ""); set((o) => { const m = { ...(o.keys || tvDefKeys(fav)) }; Object.keys(m).forEach((k) => { if (m[k] === id || (L && k === L)) delete m[k]; }); if (L) m[L] = id; o.keys = m; }); }} style={{ ...num, width: 52, textAlign: "center", textTransform: "uppercase" }} /></div>)}
             <button onClick={() => set((o) => { o.keys = tvDefKeys(fav); })} style={{ marginTop: 10, border: `1px solid ${TV.border}`, background: "#fff", borderRadius: 8, padding: "8px 14px", cursor: "pointer", fontFamily: TV_FONT }}>Remettre Q → P</button>
+          {H6("RACCOURCIS TRADINGVIEW", "20px 0 8px")}
+            {[["Lecture / pause du replay", "Maj + ↓"], ["Avancer d'un pas", "Maj + →  ou  →"], ["Une bougie du timeframe affiché", "Espace"], ["Ligne de tendance", "Alt + T"], ["Ligne horizontale", "Alt + H"], ["Ligne verticale", "Alt + V"], ["Ligne croisée", "Alt + C"], ["Retracement de Fibonacci", "Alt + F"], ["Rectangle", "Alt + Maj + R"], ["Aller à une date", "Alt + G"], ["Réinitialiser le graphique", "Alt + R"], ["Capture", "Alt + S"], ["Masquer tous les dessins", "Ctrl + Alt + H"], ["Copier / coller un dessin", "Ctrl + C / Ctrl + V"], ["Annuler / rétablir", "Ctrl + Z / Ctrl + Y"], ["Déplacer le dessin sélectionné", "Flèches"], ["Supprimer le dessin sélectionné", "Suppr"], ["Plein écran", "Maj + F"], ["Cette liste", "Ctrl + /"]].map(([l, k]) => <div key={l} style={{ ...row, padding: "6px 0" }}><span>{l}</span><span style={{ fontFamily: TV_FONT, fontSize: 12.5, fontWeight: 600, color: TV.muted, background: TV.hover, borderRadius: 5, padding: "3px 8px" }}>{k}</span></div>)}
           </>; })()}
         {on("trade") && <>
           {H6("SEMAINE ET TRADE")}
