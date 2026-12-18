@@ -1214,7 +1214,7 @@ const TV_SYMS = {
   DXY: { pip: 0.01, pv: 10, dig: 3, sp: 0.03, name: "U.S. Dollar Index", file: "dxy-m15.csv", duka: "dollaridxusd" },
 };
 /* données M5 (2022 → 2026) pour EURUSD et GBPUSD : TV_RES = 5, sinon M15 (2010 → 2026) */
-let TV_RES = 15; try { TV_RES = localStorage.getItem("tjp_bt_res") === "5" ? 5 : 15; } catch (e) {}
+let TV_RES = 15; try { localStorage.removeItem("tjp_bt_res"); } catch (e) {} /* le M5 est retiré : toujours les bougies M15 */
 let TV_PAIR = "EURUSD", TV_PIP = 0.0001, TV_PIPVAL = 10, TV_DIG = 5, TV_SPREAD = 0.2;
 function tvSetSym(sym) { const S = TV_SYMS[sym] || TV_SYMS.EURUSD; try { for (const k of Object.keys(TV_AUTOS)) if (k !== sym) delete TV_AUTOS[k]; } catch (e) {} /* un seul marché en mémoire */ TV_PAIR = TV_SYMS[sym] ? sym : "EURUSD"; if (!S.m5 && TV_RES === 5) { TV_RES = 15; try { localStorage.setItem("tjp_bt_res", "15"); } catch (e) {} } TV_PIP = S.pip; TV_PIPVAL = S.pv; TV_DIG = S.dig; TV_SPREAD = S.sp; try { localStorage.setItem("tjp_bt_sym", TV_PAIR); } catch (e) {} }
 
@@ -1344,10 +1344,15 @@ async function tvPut(k, v) { const db = await tvDB(); if (!db) return; return ne
 /* --- données publiées avec le site : public/data/eurusd-m15.csv (GitHub). Chargées une fois, puis gardées dans le navigateur --- */
 const TV_AUTOS = {};
 try { tvSetSym(localStorage.getItem("tjp_bt_sym") || "EURUSD"); } catch (e) {}
+/* bougies importées depuis le site : gardées aussi dans Supabase (table bt_bars) pour les retrouver sur iPhone, iPad, ordi */
+async function tvCloudBars(sym) { try { const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), 6000); const r = await sbFetch(`/bt_bars?sym=eq.${encodeURIComponent(sym)}&select=rows`, { signal: ctl.signal }); clearTimeout(tm); return (r && r[0] && r[0].rows) || []; } catch (e) { return []; } }
+async function tvCloudBarsAdd(sym, add) { const old = await tvCloudBars(sym); const m = new Map(); for (const r of old) m.set(r[0], r); for (const r of add) m.set(r[0], r); const rows = [...m.values()].sort((a, b) => a[0] - b[0]);
+  await sbFetch("/bt_bars", { method: "POST", prefer: "resolution=merge-duplicates,return=minimal", body: JSON.stringify({ sym, rows, updated_at: new Date().toISOString() }) }); return rows.length; }
+const tvMergeRows = (a, b) => { if (!b || !b.length) return a; const m = new Map(); for (const r of a) m.set(r[0], r); let ch = false; for (const r of b) { const o = m.get(r[0]); if (!o) ch = true; m.set(r[0], r); } return ch ? [...m.values()].sort((x, y) => x[0] - y[0]) : a; };
 function tvAutoLoad(onMsg) {
   const sym = TV_PAIR, m5 = TV_RES === 5 && TV_SYMS[sym].m5, key = m5 ? sym + "_m5" : sym; if (TV_AUTOS[key]) return TV_AUTOS[key];
   const P = (TV_AUTOS[key] = (async () => {
-    const d = await tvGet(key); if (d && d.rows && d.rows.length) return d.rows;
+    const d = await tvGet(key); if (d && d.rows && d.rows.length) { const ex = await tvCloudBars(sym); const rows = tvMergeRows(d.rows, ex); if (rows !== d.rows) await tvPut(key, { rows }); return rows; }
     let base = "/"; try { base = (import.meta && import.meta.env && import.meta.env.BASE_URL) || "/"; } catch (e) {}
     try {
       onMsg && onMsg(`Téléchargement de l'historique ${sym} depuis le site…`);
@@ -1355,8 +1360,8 @@ function tvAutoLoad(onMsg) {
       const r = await fetch(base + "data/" + TV_SYMS[sym].file);
       if (!r.ok && sym === "DXY") { const rows = await tvDxySynth(base, onMsg); if (!rows) return null; await tvPut(sym, { rows }); return rows; }
       if (!r.ok) return null;
-      const txt = await r.text(); const rows = tvParse(txt); if (!rows.length) return null;
-      rows.sort((a, b) => a[0] - b[0]); await tvPut(sym, { rows }); return rows;
+      const txt = await r.text(); let rows = tvParse(txt); if (!rows.length) return null;
+      rows.sort((a, b) => a[0] - b[0]); rows = tvMergeRows(rows, await tvCloudBars(sym)); await tvPut(sym, { rows }); return rows;
     } catch (e) { return null; }
   })());
   P.then((r) => { if (!r) delete TV_AUTOS[key]; });
@@ -1630,6 +1635,10 @@ function BacktestLab({ onSave, onDelete, appTrades = [], getApp }) {
       undo.push(() => { R.shotRange = null; R.chart.timeScale().applyOptions({}); }); } catch (e) {} return () => undo.reverse().forEach((f) => { try { f(); } catch (e) {} }); };
   const autoShot = R.autoShot = (tr) => { if (R.playingNow) { (R.shotWait = R.shotWait || []).push(tr); return; } const prev = R.selTr, hid0 = R.hidden; R.hidden = false; R.selTr = tr; R.shotMode = true; /* dessins toujours sur la photo */ R.dirty = true; const unframe = frameTrade(tr); try { rerender(); } catch (e) {}
     setTimeout(async () => { try { let { blob, name } = await shotBlob(true); name = name.replace(/\.png$/, ".jpg"); setTimeout(() => window.dispatchEvent(new CustomEvent("tjp-trade-shot", { detail: { id: tr.appId, slot: "after", blob, name } })), 1500); } catch (e) {} R.shotMode = false; R.hidden = hid0; unframe(); R.dirty = true; if (R.selTr === tr) R.selTr = prev; }, 260); };
+  /* copier l'image du graphique (à coller dans Discord, notes, etc.) — l'élément du presse-papier est créé tout de suite pour Safari / iPad */
+  const copyShot = () => { setCamM(false); try { const pr = shotBlob().then((x) => x.blob.type === "image/png" ? x.blob : new Blob([x.blob], { type: "image/png" }));
+      navigator.clipboard.write([new ClipboardItem({ "image/png": pr })]).then(() => setMsg("Image copiée : colle-la où tu veux (Ctrl/Cmd + V).")).catch(() => setMsg("Copie impossible dans ce navigateur : utilise Télécharger.")); } catch (e) { setMsg("Copie impossible dans ce navigateur : utilise Télécharger."); } };
+  R.copyShot = copyShot;
   const snap = async (slot) => { setCamM(false); try { const { blob, name } = await shotBlob();
       const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
       const rt = [...R.trades].reverse().find((x) => x.real && x.realId && !x.noBE);
@@ -2663,6 +2672,7 @@ function BacktestLab({ onSave, onDelete, appTrades = [], getApp }) {
       if (e.target.tagName === "SELECT" && (e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === " ")) { e.preventDefault(); e.target.blur(); }
       else if (/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
       const key = e.key.toLowerCase(), sel = R.draws[R.sel];
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && key === "s") { e.preventDefault(); R.copyShot && R.copyShot(); return; } /* Ctrl/Cmd+Maj+S : copier l image du graphique */
       if (R.pend && (e.key === "Enter" || e.key === "Escape") && TV_TOOLS[R.pend.type].mode === "multi") { const s = R.pend; R.pend = null; s.pts.pop(); commit(s); return; }
       if ((key === "delete" || key === "backspace") && R.selTr && !sel) { e.preventDefault(); const t = R.selTr; R.selTr = null; if (t.status === "closed") { t.hidden = true; rerender(); } else delTrade(t); return; }
       if (e.shiftKey && key === "b") { e.preventDefault(); order(1, { naked: true }); return; }
@@ -2776,6 +2786,7 @@ function BacktestLab({ onSave, onDelete, appTrades = [], getApp }) {
     const old = await tvGet(TV_PAIR); const map = new Map(); for (const r of (old && old.rows) || []) map.set(r[0], r); for (const r of all) map.set(r[0], r);
     const rows = [...map.values()].sort((a, b) => a[0] - b[0]);
     await tvPut(TV_PAIR, { rows }); delete TV_AUTOS[TV_PAIR]; R.agg = null;
+    tvCloudBarsAdd(TV_PAIR, all).then((n) => setMsg(`Bougies ${TV_PAIR} enregistrées en ligne : elles seront aussi sur tes autres appareils.`)).catch(() => setMsg("Importé sur cet appareil. Pour l'avoir partout, exécute supabase/bt_bars.sql dans Supabase."));
     setMsg(`${rows.length.toLocaleString("fr-CA")} bougies importées : ${new Date(rows[0][0] * 1000).toISOString().slice(0, 10)} → ${new Date(rows[rows.length - 1][0] * 1000).toISOString().slice(0, 10)}`);
     await load();
   };
@@ -2886,6 +2897,7 @@ function BacktestLab({ onSave, onDelete, appTrades = [], getApp }) {
           {camM && (() => { const rt = [...R.trades].reverse().find((x) => x.real && x.realId && !x.noBE); const it = { display: "block", width: "100%", textAlign: "left", padding: "9px 12px", border: "none", background: "none", fontSize: 13, color: TV.text, cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap" };
             return <div style={{ position: "absolute", top: "100%", right: 0, marginTop: 4, background: "#fff", border: `1px solid ${TV.border}`, borderRadius: 8, boxShadow: "0 8px 24px rgba(0,0,0,.15)", zIndex: 30, minWidth: 220, padding: 4 }}>
               {rt && <><button style={it} onClick={() => snap("before")}>📸 Photo → <b>Avant</b> du trade</button><button style={it} onClick={() => snap("after")}>📸 Photo → <b>Après</b> du trade</button></>}
+              <button style={it} onClick={copyShot}>⧉ Copier l'image <span style={{ color: TV.muted, fontSize: 11.5 }}>Ctrl/Cmd + Maj + S</span></button>
               <button style={it} onClick={() => snap(null)}>⬇ Télécharger seulement</button>
               {!rt && <div style={{ fontSize: 11.5, color: TV.muted, padding: "4px 12px 8px", whiteSpace: "normal" }}>Rejoue un trade depuis Mes trades pour ranger la photo dans Avant / Après.</div>}
             </div>; })()}</div>
@@ -4316,11 +4328,9 @@ function NotesPage({ settings, setSettings }) {
 const NAV_ITEMS = [
   { id: "dashboard", label: "Dashboard", short: "Home", icon: LayoutGrid, g: "" },
   { id: "trades", label: "Trades", short: "Trades", icon: NotebookPen, g: "" },
-  { id: "tags", label: "Tags", short: "Tags", icon: Tag, g: "" },
   { id: "calculator", label: "Calculatrice", short: "Calcul", icon: Calculator, g: "" },
   { id: "stats", label: "Statistiques", short: "Stats", icon: BarChart3, g: "", also: ["erreurs", "calendar", "rejoues", "revue", "galerie"] },
   { id: "backtest", label: "Backtest", short: "Backtest", icon: TvLogoIcon, g: "" },
-  { id: "plan", label: "Préparation", short: "Prépa", icon: BookOpen, g: "", also: ["previsions", "playbooks", "ressources", "carnet"] },
   { id: "settings", label: "Réglages", short: "Réglages", icon: Settings, g: "" },
 ];
 /* sections regroupées en onglets */
@@ -4827,7 +4837,6 @@ function MobileNav({ view, setView, onNewTrade }) {
   const EXTRA = [
     { id: "calculator", label: "Calculatrice", icon: Calculator },
     { id: "backtest", label: "Backtest", icon: TvLogoIcon },
-    { id: "plan", label: "Préparation", icon: BookOpen },
     { id: "settings", label: "Réglages", icon: Settings },
   ];
   const extraActive = EXTRA.some(x => x.id === view) || ["previsions", "playbooks", "ressources"].includes(view);
