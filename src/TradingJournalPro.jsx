@@ -1629,8 +1629,8 @@ function BacktestLab({ onSave, onDelete, appTrades = [], getApp }) {
   /* cadre la photo : tout le trade visible (entrée -> sortie) et le SL / TP dans l'échelle de prix */
   const frameTrade = (tr) => { const undo = []; try { const ts = R.chart.timeScale(), lr = ts.getVisibleLogicalRange(); const data = R.series.data ? R.series.data() : [];
       const ix = (t) => { let lo = 0, hi = data.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (data[m].time <= t) lo = m; else hi = m - 1; } return lo; };
-      if (data.length && lr) { const a = ix(tr.openT), b = Math.max(ix(tr.closeT || tr.openT), tr.endT ? ix(tr.endT) : 0); const len = Math.max(4, b - a), span = Math.max(50, len * 2.6); ts.setVisibleLogicalRange({ from: a - (span - len) * 0.55, to: b + (span - len) * 0.45 }); undo.push(() => ts.setVisibleLogicalRange(lr)); }
-      const ps = [tr.entry, tr.sl0 ?? tr.sl, tr.sl, tr.tp, tr.exit].filter((x) => x != null && isFinite(x)); const lo = Math.min(...ps), hi = Math.max(...ps), pad = (hi - lo) * 0.12;
+      if (data.length && lr) { const a = ix(tr.openT), b = Math.max(ix(tr.closeT || tr.openT), tr.endT ? ix(tr.endT) : 0); const len = Math.max(4, b - a), span = Math.max(110, len * 4); /* photo moins zoomée : du contexte avant et après le trade */ ts.setVisibleLogicalRange({ from: a - (span - len) * 0.55, to: b + (span - len) * 0.45 }); undo.push(() => ts.setVisibleLogicalRange(lr)); }
+      const ps = [tr.entry, tr.sl0 ?? tr.sl, tr.sl, tr.tp, tr.exit].filter((x) => x != null && isFinite(x)); const lo = Math.min(...ps), hi = Math.max(...ps), pad = (hi - lo) * 0.35;
       R.shotRange = [lo - pad, hi + pad]; R.series.applyOptions({ autoscaleInfoProvider: (orig) => { const r = orig(), q = R.shotRange || (R.realRange && R.trades.some((x) => x.real && x.status === "open") ? R.realRange : null); if (!q || !r || !r.priceRange) return r; return { ...r, priceRange: { minValue: Math.min(r.priceRange.minValue, q[0]), maxValue: Math.max(r.priceRange.maxValue, q[1]) } }; } });
       undo.push(() => { R.shotRange = null; R.chart.timeScale().applyOptions({}); }); } catch (e) {} return () => undo.reverse().forEach((f) => { try { f(); } catch (e) {} }); };
   const autoShot = R.autoShot = (tr) => { if (R.playingNow) { (R.shotWait = R.shotWait || []).push(tr); return; } const prev = R.selTr, hid0 = R.hidden; R.hidden = false; R.selTr = tr; R.shotMode = true; /* dessins toujours sur la photo */ R.dirty = true; const unframe = frameTrade(tr); try { rerender(); } catch (e) {}
@@ -10601,10 +10601,10 @@ function PhotoZoom() {
   if (!src) return null;
   return (
     <div data-nozoom onClick={() => setSrc(null)} style={{ position: "fixed", inset: 0, zIndex: 10000, background: "rgba(0,0,0,.92)", display: "flex", alignItems: "center", justifyContent: "center", overflow: "auto", cursor: "zoom-out" }}>
-      <img loading="lazy" decoding="async" src={src} alt="Photo agrandie" onClick={(e) => { e.stopPropagation(); setZ((v) => (v === 1 ? 2 : 1)); }}
-        style={{ maxWidth: z === 1 ? "100vw" : "none", maxHeight: z === 1 ? "100vh" : "none", width: z === 1 ? "auto" : "200vw", objectFit: "contain", cursor: z === 1 ? "zoom-in" : "zoom-out", display: "block", margin: "auto" }} />
+      <img decoding="async" src={src} alt="Photo agrandie" onClick={(e) => { e.stopPropagation(); const im = e.currentTarget; setZ((v) => (v === 1 ? Math.max(window.innerWidth * 1.25, im.naturalWidth / (window.devicePixelRatio || 1)) : 1)); }}
+        style={{ maxWidth: z === 1 ? "100vw" : "none", maxHeight: z === 1 ? "100vh" : "none", width: z === 1 ? "auto" : z + "px", /* zoom = taille réelle de la photo (pas d'agrandissement flou) */ objectFit: "contain", cursor: z === 1 ? "zoom-in" : "zoom-out", display: "block", margin: "auto" }} />
       <button onClick={(e) => { e.stopPropagation(); setSrc(null); }} aria-label="Fermer" style={{ position: "fixed", top: "calc(env(safe-area-inset-top, 0px) + 14px)", right: 14, width: 44, height: 44, borderRadius: 20, border: "none", background: "rgba(255,255,255,.15)", color: "#fff", fontSize: 18, cursor: "pointer" }}>✕</button>
-      <div style={{ position: "fixed", bottom: 16, left: "50%", transform: "translateX(-50%)", color: "rgba(255,255,255,.6)", fontSize: 12 }}>Clic sur l'image = zoom ×2 · Échap ou ✕ = fermer</div>
+      <div style={{ position: "fixed", bottom: 16, left: "50%", transform: "translateX(-50%)", color: "rgba(255,255,255,.6)", fontSize: 12 }}>Clic sur l'image = taille réelle · Échap ou ✕ = fermer</div>
     </div>);
 }
 
