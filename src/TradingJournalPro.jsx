@@ -1278,10 +1278,11 @@ const tvDarkCtx = (c, isDark) => { if (c.__dk) return c; c.__dk = 1; const P = C
   for (const k of ["fillStyle", "strokeStyle"]) { const D = Object.getOwnPropertyDescriptor(P, k); Object.defineProperty(c, k, { get() { return D.get.call(c); }, set(v) { D.set.call(c, fix(v)); }, configurable: true }); }
   return c; };
 const tvLum = (h) => { const x = String(h || "").replace("#", ""); return x.length === 6 ? (parseInt(x.slice(0, 2), 16) * 299 + parseInt(x.slice(2, 4), 16) * 587 + parseInt(x.slice(4, 6), 16) * 114) / 1000 : 128; };
+const TV_XHB = { on: false }; /* croix bleue pendant un dessin */
 const tvChartOpts = (c, small) => { const dk = !!c.dark; const bg = dk ? (c.bg && tvLum(c.bg) < 90 ? c.bg : "#131722") : c.bg || TV.bg; return {
   layout: { background: { type: "solid", color: bg }, textColor: dk ? "#d1d4dc" : c.txtCol || TV.text, fontSize: small ? Math.max(9, (c.txtSize || 13) - 1) : (c.txtSize || 13) },
   grid: { vertLines: { color: dk ? "#1e222d" : c.vGridCol || "#f0f3fa", visible: false }, horzLines: { color: dk ? "#1e222d" : c.hGridCol || "#f0f3fa", visible: false } },
-  crosshair: { mode: 0, vertLine: { color: c.xhCol || "#9598a1", style: c.xhStyle ?? 3, labelBackgroundColor: TV.text }, horzLine: { color: c.xhCol || "#9598a1", style: c.xhStyle ?? 3, labelBackgroundColor: TV.text } },
+  crosshair: TV_XHB.on ? { mode: 0, vertLine: { color: "#2962ff", style: 2, width: 1, labelBackgroundColor: "#131722" }, horzLine: { color: "#2962ff", style: 2, width: 1, labelBackgroundColor: "#131722" } } : { mode: 0, vertLine: { color: c.xhCol || "#9598a1", style: c.xhStyle ?? 3, labelBackgroundColor: TV.text }, horzLine: { color: c.xhCol || "#9598a1", style: c.xhStyle ?? 3, labelBackgroundColor: TV.text } },
   rightPriceScale: { borderColor: dk ? "#2a2e39" : c.lnCol || TV.border, scaleMargins: { top: (c.mTop ?? 10) / 100, bottom: (c.mBot ?? 8) / 100 } },
   timeScale: { borderColor: dk ? "#2a2e39" : c.lnCol || TV.border },
   watermark: { visible: !!c.wmark, text: c.wmText || "", color: "rgba(120,123,134,0.18)", fontSize: 48 },
@@ -1704,6 +1705,10 @@ function BacktestLab({ onSave, onDelete, appTrades = [], getApp }) {
   const pickTool = (id) => { const g = TV_GROUPS.find((x) => x.items.includes(id)); if (g) setGroupLast((o) => ({ ...o, [g.id]: id })); R.pend = null; setTool(id); };
   const setMagnet = (v) => { R.magnet = v; setMagnetS(v); };
   const setTool = (t) => { R.tool = t; setToolS(t); }; R.setToolX = setTool; R.rerenderX = rerender;
+  /* outil de dessin actif : croix bleue en pointillé comme TradingView (point d'ancrage) */
+  useEffect(() => { TV_XHB.on = !!(tool && !["cursor", "cross", "dot", "eraser"].includes(tool)); if (!R.chart) return; const draw = TV_XHB.on;
+    const L = draw ? { color: "#2962ff", style: 2, width: 1, labelBackgroundColor: "#131722" } : { color: R.cfg.xhCol || "#9598a1", style: R.cfg.xhStyle ?? 3, width: 1, labelBackgroundColor: TV.text };
+    try { R.chart.applyOptions({ crosshair: { vertLine: L, horzLine: L } }); if (R.minis) R.minis.forEach((m) => m.chart && m.chart.applyOptions({ crosshair: { vertLine: L, horzLine: L } })); } catch (e) {} R.dirty = true; }, [tool]);
   const tfSec = () => (R.agg ? R.agg.min * 60 : 900);
 
   /* ---------- graphique ---------- */
@@ -2421,6 +2426,7 @@ function BacktestLab({ onSave, onDelete, appTrades = [], getApp }) {
     /* mesure */
     c.restore();
     /* étiquettes sur l'échelle de prix */
+    if (R.mouse && R.tool && !["cursor", "cross", "dot", "eraser"].includes(R.tool) && R.mouse.x < cw) { c.beginPath(); c.arc(R.mouse.x, R.mouse.y, 4.5, 0, 7); c.fillStyle = "#2962ff"; c.fill(); } /* point d'ancrage bleu */
     c.font = "600 13px " + TV_FONT;
     { /* étiquettes de prix sans chevauchement (comme TradingView : elles se poussent) */ const L = [...(R.lvTags || []), ...tagList].map(([p, col]) => ({ p, col, y: pToY(p) })).filter((q) => q.y != null && q.y >= 0 && q.y <= ch).sort((a, b) => a.y - b.y);
       const last = R.rows && R.rows[R.ci] ? pToY(R.rows[R.ci][4]) : null; const busy = last != null ? [[last - 11, last + 30]] : [];
@@ -2859,7 +2865,8 @@ function BacktestLab({ onSave, onDelete, appTrades = [], getApp }) {
     "3t": [{ left: 0, top: 0, right: H2, bottom: H2 }, [{ left: "50%", right: 0, top: 0, bottom: H2 }, { left: 0, right: 0, top: "50%", bottom: 0 }]],
     "3b": [{ left: 0, top: 0, right: 0, bottom: H2 }, [{ left: 0, right: H2, top: "50%", bottom: 0 }, { left: "50%", right: 0, top: "50%", bottom: 0 }]],
   };
-  const narrowL = typeof window !== "undefined" && window.innerWidth < 700; /* téléphone : un seul graphique, plus lisible */
+  const narrowL = typeof window !== "undefined" && window.innerWidth < 700;
+  const topCompact = typeof window !== "undefined" && window.innerWidth < 1500; /* iPad / petit écran : barre du haut tassée pour tenir sur une ligne */ /* téléphone : un seul graphique, plus lisible */
   const lay = (narrowL ? LAY["1"] : LAY[cfg.layout]) || LAY["1"];
   useEffect(() => { R.dirty = true; }, [cfg.layout]);
   const getAgg = (m) => { if (!R.aggs || R.aggs.src !== R.rows) R.aggs = { src: R.rows }; const ak = m + "|" + hideFlat; if (!R.aggs[ak]) R.aggs[ak] = tvBuild(R.rows, m, hideFlat); return R.aggs[ak]; };
@@ -2887,6 +2894,7 @@ function BacktestLab({ onSave, onDelete, appTrades = [], getApp }) {
         .tvw.touch .tv-dk svg { width: 22px !important; height: 22px !important; }
         .tvw.touch .tv-dk .tv-key, .tvw.touch .tv-dk .tv-pin, .tvw.touch .tv-dk .tv-sep { display: none !important; }
         .tvw.touch .tv-dk .tv-pal { background: #1c1c1e !important; border: none !important; color: #c7c7cc !important; position: fixed !important; left: 8px !important; right: 8px !important; top: auto !important; bottom: 90px; width: auto !important; }
+        .tvw.touch .tv-dk .tv-menu { background: #1c1c1e !important; border: none !important; } .tvw.touch .tv-dk .tv-menu button { color: #f2f2f2 !important; justify-content: flex-start !important; } .tvw.touch .tv-dk .tv-menu button span[style*="border-top"] { border-top-color: #f2f2f2 !important; }
         .tvw.touch .tv-dk .tv-pal span { color: #f2f2f2 !important; border-color: #3a3a3c !important; }
         .tvw, .tvw * { touch-action: manipulation; } .tvw canvas { touch-action: none; } /* pas de zoom de page au double-tap / pincement */
         .tvw .tv-repbar .tv-grip { opacity: 0; transition: opacity .15s; } .tvw .tv-repbar:hover .tv-grip { opacity: 1; } .tvw select.tv-plainsel { -webkit-appearance: none; appearance: none; text-align: center; border: none !important; background: transparent !important; box-shadow: none !important; padding: 4px 6px !important; } .tvw select.tv-plainsel:hover { background: #f0f3fa !important; border-radius: 4px; } @media (max-width: 600px) { .tvw .bt-stats { display: none !important; } .tvw .tv-leg { font-size: 11.5px !important; } .tvw .tv-leg span { white-space: nowrap; } .tvw .tv-ohlc { font-size: 11px !important; display: block; overflow: hidden; text-overflow: ellipsis; max-width: calc(100vw - 90px); } } .tvw input:not([type=checkbox]):not([type=color]), .tvw select, .tvw textarea { background: #fff !important; color: ${TV.text} !important; -webkit-text-fill-color: ${TV.text} !important; opacity: 1 !important; border: 1px solid ${TV.border} !important; border-radius: 6px !important; box-shadow: none !important; color-scheme: light; } .tvw select[title="Pas de lecture"], .tvw select[title^="Changer"] { border: none !important; padding: 0 2px !important; } .tvw .tv-hidden-date { width: 1px !important; height: 1px !important; min-width: 0 !important; border: none !important; padding: 0 !important; opacity: 0 !important; } .tvw option { color: ${TV.text}; background: #fff; } .tvw td, .tvw th { color: inherit; padding: 4px 6px; } .tvw table { color: ${TV.text}; }`}</style>
@@ -2896,7 +2904,7 @@ function BacktestLab({ onSave, onDelete, appTrades = [], getApp }) {
           </div>}
       <style>{".tvw.zen .zh{display:none!important}"}</style>
       {/* barre du haut */}
-      <div ref={topRef} style={{ display: "flex", alignItems: "center", gap: 2, padding: "4px 8px", borderBottom: `4px solid ${TV.hover}`, flexWrap: narrowL ? "nowrap" : "wrap", overflowX: narrowL ? "auto" : undefined, scrollbarWidth: "none", rowGap: 2, whiteSpace: "nowrap", flexShrink: 0 }}> {/* les 2 barres en favori passent à la ligne au lieu d'être coupées */}
+      <div ref={topRef} style={{ display: "flex", alignItems: "center", gap: 2, padding: "4px 8px", borderBottom: `4px solid ${TV.hover}`, flexWrap: "nowrap", overflowX: narrowL ? "auto" : undefined, /* toujours une seule ligne */ scrollbarWidth: "none", rowGap: 2, whiteSpace: "nowrap", flexShrink: 0 }}> {/* les 2 barres en favori passent à la ligne au lieu d'être coupées */}
         <span style={{ display: "contents" }}><div style={{ position: "relative" }}><button title="Changer de marché" onClick={() => setSymMenu((v) => !v)} style={{ display: "flex", alignItems: "center", gap: 8, background: TV.hover, border: "none", borderRadius: 6, padding: "5px 10px 5px 12px", fontWeight: 700, fontSize: 15, marginRight: 4, cursor: "pointer", fontFamily: TV_FONT, color: TV.text }}>{cfg.logo !== false && typeof PairLogo !== "undefined" && <PairLogo pair={TV_PAIR} size={20} />}{TV_PAIR}<ChevronDown size={14} /></button>
           {symMenu && <div onMouseDown={(e) => e.stopPropagation()} style={{ position: "absolute", top: "calc(100% + 6px)", left: 0, zIndex: 40, background: "#fff", border: `1px solid ${TV.border}`, borderRadius: 8, boxShadow: "0 8px 24px rgba(0,0,0,0.15)", padding: 6, minWidth: 260 }}>
             {Object.entries(TV_SYMS).map(([k, v]) => <button key={k} onClick={() => { setSymMenu(false); if (k === TV_PAIR) return; const tNow = R.rows && !R.demo ? R.rows[R.ci][0] : null; const ex = sess.list.find((x) => (x.sym || "EURUSD") === k);
@@ -2915,11 +2923,11 @@ function BacktestLab({ onSave, onDelete, appTrades = [], getApp }) {
           </div>}
         </div>
         <span className="zh" style={{ display: "contents" }}>{sep}
-        <TvBtn title="Annuler (Ctrl+Z)" onClick={() => { const d = R.draws.pop(); if (d) R.redo.push(d); rerender(); if (R.minis) R.minis.forEach((m) => m.redraw()); }}><Undo2 size={17} /></TvBtn>
-        <TvBtn title="Rétablir" onClick={() => { const d = R.redo.pop(); if (d) R.draws.push(d); rerender(); if (R.minis) R.minis.forEach((m) => m.redraw()); }}><Redo2 size={17} /></TvBtn>
+        {!(topCompact && !narrowL) && <><TvBtn title="Annuler (Ctrl+Z)" onClick={() => { const d = R.draws.pop(); if (d) R.redo.push(d); rerender(); if (R.minis) R.minis.forEach((m) => m.redraw()); }}><Undo2 size={17} /></TvBtn>
+        <TvBtn title="Rétablir" onClick={() => { const d = R.redo.pop(); if (d) R.draws.push(d); rerender(); if (R.minis) R.minis.forEach((m) => m.redraw()); }}><Redo2 size={17} /></TvBtn></>}
         {sep}
         {!(curSess() || {}).blind && <TvBtn title="Revenir au début de l'année (2 janvier)" onClick={() => { if (!R.rows) return; const y = tvYear(R.rows[R.ci][0]); goToIndex(tvBsRows(R.rows, Date.UTC(y, 0, 2) / 1000)); setMsg(`Retour au début de ${y}.`); }} style={{ fontSize: 13, fontWeight: 600 }}><Rewind size={15} /></TvBtn>}
-        <select value={sess.cur} onChange={(e) => { if (e.target.value === "__new") setShowNew(true); else openSess(e.target.value); }} title="Session de backtest" style={{ border: `1px solid ${TV.border}`, borderRadius: 6, padding: "5px 8px", fontSize: 14, fontWeight: 600, color: TV.text, background: "#fff", maxWidth: 220, fontFamily: TV_FONT }}>
+        <select value={sess.cur} onChange={(e) => { if (e.target.value === "__new") setShowNew(true); else openSess(e.target.value); }} title="Session de backtest" style={{ border: `1px solid ${TV.border}`, borderRadius: 6, padding: "5px 8px", fontSize: 14, fontWeight: 600, color: TV.text, background: "#fff", maxWidth: topCompact ? 120 : 220, fontFamily: TV_FONT }}>
           {sess.list.filter((x) => (x.sym || "EURUSD") === TV_PAIR).map((x) => <option key={x.id} value={x.id}>{x.title}</option>)}
           <option value="__new">+ Nouvelle session…</option>
         </select>
@@ -3083,7 +3091,7 @@ function BacktestLab({ onSave, onDelete, appTrades = [], getApp }) {
               return <>
                 <span title="Déplacer" style={{ color: TV.muted, padding: "0 4px", cursor: "grab", letterSpacing: -2 }}>⋮⋮</span>
                 <span style={{ position: "relative" }}>{ico(palM === "tpl", "tpl", "Modèles (PD arrays)", <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><path d="M17.5 14v7M14 17.5h7" /></svg>)}
-                  {palM === "tpl" && <div onMouseDown={(e) => e.stopPropagation()} style={{ position: "absolute", top: "calc(100% + 6px)", left: 0, zIndex: 30, background: "#fff", border: `1px solid ${TV.border}`, borderRadius: 8, boxShadow: "0 4px 24px rgba(0,0,0,0.18)", padding: 4, minWidth: 170, fontFamily: TV_FONT }}>
+                  {palM === "tpl" && <div className="tv-menu" onMouseDown={(e) => e.stopPropagation()} style={{ position: "absolute", top: "calc(100% + 6px)", left: 0, zIndex: 30, background: "#fff", border: `1px solid ${TV.border}`, borderRadius: 8, boxShadow: "0 4px 24px rgba(0,0,0,0.18)", padding: 4, minWidth: 170, fontFamily: TV_FONT }}>
                     {[...Object.keys(TV_ZONE), null].map((k) => <button key={k || "none"} onClick={() => { tvSetLastKind(k); upd((o) => { o.kind = k || undefined; o.color = undefined; o.fill = undefined; o.op = undefined; o.tf = k ? o.tf || TV_TFLAB[R.selOn ? R.selOn.min : R.agg.min] : undefined; }); setPalM(null); }} style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", border: "none", background: sd.kind === (k || undefined) ? TV.hover : "transparent", padding: "7px 10px", borderRadius: 6, cursor: "pointer", fontFamily: TV_FONT, fontSize: 13.5, color: TV.text, textAlign: "left" }}>
                       <span style={{ width: 22, height: 14, border: "1px solid #969696", background: k ? tvAlpha(TV_ZONE[k], ((TV_ZSTY[k] || {}).op ?? TV_ZSTY0[k].op) / 100) : "transparent" }} />{k ? ({ OB: "Order Block", BB: "Breaker", IFVG: "IFVG", BISI: "BISI", SIBI: "SIBI" })[k] : "Rectangle simple"}</button>)}</div>}</span>
                 <span style={{ position: "relative" }}>{ico(palM === "line", "line", "Couleur de la bordure", und(lineC, <svg width="18" height="16" viewBox="0 0 24 22" fill="none" stroke="currentColor" strokeWidth="1.6"><path d="M4 17 16 5l3 3L7 20H4z" /><path d="m14 7 3 3" /></svg>))}
@@ -3092,10 +3100,10 @@ function BacktestLab({ onSave, onDelete, appTrades = [], getApp }) {
                   {palM === "fill" && <TvPalette value={fillC} op={opv} onColor={(c) => upd((o) => { o.fill = c; })} onOp={(v) => upd((o) => { o.op = v / 100; })} style={{ left: -90 }} />}</span>
                 <TvBtn title="Texte" active={!!sd.text} onClick={() => { setPalM(null); R.drawTab = "txt"; setDrawSet(R.sel); }} style={{ padding: "4px 7px" }}>{und(sd.tcol || "#131722", <span style={{ fontFamily: "Georgia, serif", fontSize: 16, lineHeight: 1 }}>T</span>)}</TvBtn>
                 <span style={{ position: "relative" }}>{ico(palM === "w", "w", "Épaisseur de la bordure", <span style={{ fontSize: 13, fontWeight: 500 }}>{sd.w ?? Z.bw ?? 1}px</span>)}
-                  {palM === "w" && <div onMouseDown={(e) => e.stopPropagation()} style={{ position: "absolute", top: "calc(100% + 6px)", left: 0, zIndex: 30, background: "#fff", border: `1px solid ${TV.border}`, borderRadius: 8, boxShadow: "0 4px 24px rgba(0,0,0,0.18)", padding: 4, fontFamily: TV_FONT }}>
+                  {palM === "w" && <div className="tv-menu" onMouseDown={(e) => e.stopPropagation()} style={{ position: "absolute", top: "calc(100% + 6px)", left: 0, zIndex: 30, background: "#fff", border: `1px solid ${TV.border}`, borderRadius: 8, boxShadow: "0 4px 24px rgba(0,0,0,0.18)", padding: 4, fontFamily: TV_FONT }}>
                     {[0, 1, 2, 3, 4].map((w) => <button key={w} onClick={() => { upd((o) => { o.w = w; }); setPalM(null); }} style={{ display: "flex", alignItems: "center", gap: 10, width: 120, border: "none", background: (sd.w ?? Z.bw ?? 1) === w ? TV.hover : "transparent", padding: "7px 10px", borderRadius: 6, cursor: "pointer", fontFamily: TV_FONT, fontSize: 13 }}><span style={{ width: 36, height: Math.max(w, 0.5), background: w ? TV.text : "transparent", borderTop: w ? "none" : `1px dashed ${TV.border}` }} />{w ? w + " px" : "Aucune"}</button>)}</div>}</span>
                 <span style={{ position: "relative" }}>{ico(palM === "ls", "ls", "Style de la bordure", <span style={{ display: "block", width: 18, borderTop: `2px ${({ solid: "solid", dash: "dashed", dot: "dotted" })[sd.ls || Z.ls || "solid"]} ${TV.text}` }} />)}
-                  {palM === "ls" && <div onMouseDown={(e) => e.stopPropagation()} style={{ position: "absolute", top: "calc(100% + 6px)", left: 0, zIndex: 30, background: "#fff", border: `1px solid ${TV.border}`, borderRadius: 8, boxShadow: "0 4px 24px rgba(0,0,0,0.18)", padding: 4 }}>
+                  {palM === "ls" && <div className="tv-menu" onMouseDown={(e) => e.stopPropagation()} style={{ position: "absolute", top: "calc(100% + 6px)", left: 0, zIndex: 30, background: "#fff", border: `1px solid ${TV.border}`, borderRadius: 8, boxShadow: "0 4px 24px rgba(0,0,0,0.18)", padding: 4 }}>
                     {[["solid", "solid"], ["dash", "dashed"], ["dot", "dotted"]].map(([k, css]) => <button key={k} onClick={() => { upd((o) => { o.ls = k; }); setPalM(null); }} style={{ display: "block", width: 90, border: "none", background: (sd.ls || "solid") === k ? TV.hover : "transparent", padding: "10px", borderRadius: 6, cursor: "pointer" }}><span style={{ display: "block", borderTop: `2px ${css} ${TV.text}` }} /></button>)}</div>}</span>
                 <TvBtn title="Prolonger à droite" active={!!sd.extR} onClick={() => upd((o) => { o.extR = !o.extR; })} style={{ padding: "4px 6px" }}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><rect x="3" y="7" width="9" height="10" /><path d="M12 12h9m-3-3 3 3-3 3" /></svg></TvBtn>
                 <span className="tv-sep" style={{ width: 1, height: 20, background: TV.border, margin: "0 3px" }} /></>; })()}
@@ -3111,7 +3119,7 @@ function BacktestLab({ onSave, onDelete, appTrades = [], getApp }) {
             <div onMouseDown={(e) => e.stopPropagation()} style={{ position: "absolute", ...((() => { try { if (R.active && R.active.ch && boxRef.current) { const a = R.active.ch.chartElement().getBoundingClientRect(), c = boxRef.current.parentElement.getBoundingClientRect(); return { left: a.left - c.left + 10, top: a.top - c.top + 34 }; } } catch (e) {} return { left: favOpen ? favPos.x : 10, top: favOpen ? favPos.y + 44 : 110 }; })()), zIndex: 9, background: "#fff", border: `1px solid ${TV.border}`, borderRadius: 8, boxShadow: "0 2px 12px rgba(0,0,0,0.12)", display: "flex", gap: 4, padding: 5 }}>
               {(tool === "trend" || tool === "hline" ? [["none", TV.blue, "Ligne"], ...Object.entries(TV_STRUCT).map(([k, c]) => [k, c, k])] : tool === "rect" ? [["none", TV.blue, "Rectangle"], ...Object.entries(TV_ZONE).map(([k, c]) => [k, c, k])] : [["none", TV.blue, "Rayon"], ...Object.entries(TV_LIQ).map(([k, c]) => [k, c, k])]).map(([k, col, n]) => {
                 const on = (tool === "rect" ? rectKind : tool === "hray" ? rayKind : lineKind) === k;
-                return <button key={k} onClick={() => (tool === "rect" ? setRectKind(k) : tool === "hray" ? setRayKind(k) : setLineKind(k))} title={n} style={{ border: on ? `2px solid ${TV.text}` : "2px solid transparent", background: col, color: "#fff", borderRadius: 5, padding: "4px 9px", fontSize: 12, fontWeight: 700, cursor: "pointer", fontFamily: TV_FONT }}>{n}</button>;
+                return <button key={k} onClick={() => (tool === "rect" ? setRectKind(k) : tool === "hray" ? setRayKind(k) : setLineKind(k))} title={n} style={{ border: on ? `2px solid ${TV.text}` : "2px solid transparent", background: col, color: tvLum(col) > 170 ? "#131722" : "#fff", borderRadius: 5, padding: "4px 9px", fontSize: 12, fontWeight: 700, cursor: "pointer", fontFamily: TV_FONT, boxShadow: tvLum(col) > 170 ? "inset 0 0 0 1px rgba(0,0,0,0.18)" : "none" }}>{n}</button>; /* couleurs pâles (BISI, IFVG…) : texte noir lisible */
               })}
             </div>
           )}
@@ -3159,7 +3167,7 @@ function BacktestLab({ onSave, onDelete, appTrades = [], getApp }) {
 
             <input ref={dateRef} className="tv-hidden-date" type="date" onChange={(e) => jumpTo(e.target.value)} style={{ position: "absolute", opacity: 0, width: 1, height: 1, left: 20, bottom: 0, pointerEvents: "none" }} aria-label="Date de départ" />
             <div style={{ position: "relative", display: "flex", alignItems: "center" }}>
-              <TvBtn title="Sélectionner la barre" active={selBar} onClick={() => { setPlaying(false); R.selBar = !selBar; setSelBar(!selBar); setRepMenu(false); }} style={{ padding: "5px 8px", gap: 8, fontSize: 14 }}>{TvIco.selbar}Sélectionner la barre</TvBtn>
+              <TvBtn title="Sélectionner la barre" active={selBar} onClick={() => { setPlaying(false); R.selBar = !selBar; setSelBar(!selBar); setRepMenu(false); }} style={{ padding: "5px 8px", gap: 8, fontSize: 14 }}>{TvIco.selbar}{cfg.repTop && topCompact ? null : "Sélectionner la barre"}</TvBtn>
               <TvBtn title="Point de départ" active={repMenu} onClick={() => setRepMenu((v) => !v)} style={{ padding: "5px 4px" }}><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true" style={{ transform: repMenu === cfg.repTop ? "rotate(180deg)" : "none" }}><path d="M3 7.5 6 4.5l3 3" /></svg></TvBtn>
               {repMenu && <div onMouseDown={(e) => e.stopPropagation()} style={{ position: "absolute", left: 0, ...(cfg.repTop ? { top: "calc(100% + 8px)" } : { bottom: "calc(100% + 8px)" }), zIndex: 60, background: "#fff", borderRadius: 8, boxShadow: "0 4px 22px rgba(0,0,0,0.18)", padding: 6, minWidth: 210 }}>
                 <div style={{ fontSize: 11, color: TV.muted, letterSpacing: 0.3, padding: "6px 8px 8px" }}>SÉLECTIONNEZ LE POINT DE DÉPART</div>
