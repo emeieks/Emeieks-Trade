@@ -1236,8 +1236,8 @@ const TV_ZSTY0 = { OB: { op: 27 }, SIBI: { op: 27 }, BISI: { op: 27 }, BB: { op:
 Object.values(TV_ZSTY0).forEach((z) => Object.assign(z, { border: "#969696", text: "#131722", mid: "#696c69" }));
 const TV_ZONE = { ...TV_ZONE0 }; /* couleurs perso (Paramètres → Zones), enregistrées avec la config */
 /* style complet par élément (fond, bordure, texte, opacité, épaisseur) — Paramètres → Apparence → Couleurs */
-const TV_ZSTY = {}; const TV_POS = { long: { tp: "#089981", sl: "#f23645", op: 20 }, short: { tp: "#089981", sl: "#f23645", op: 20 } };
-const tvApplyZones = (c) => { Object.keys(TV_ZSTY).forEach((k) => delete TV_ZSTY[k]); Object.assign(TV_ZSTY, (c && c.zoneSty) || {}); ["long", "short"].forEach((k) => { TV_POS[k] = { tp: "#089981", sl: "#f23645", op: 20, ...((c && c.posSty && c.posSty[k]) || {}) }; });
+const TV_ZSTY = {}; const TV_POS = { long: { tp: "#089981", sl: "#f23645", op: 20 }, short: { tp: "#2962ff", sl: "#f23645", op: 20 } }; /* couleurs mesurées sur TradingView iPad */
+const tvApplyZones = (c) => { Object.keys(TV_ZSTY).forEach((k) => delete TV_ZSTY[k]); Object.assign(TV_ZSTY, (c && c.zoneSty) || {}); ["long", "short"].forEach((k) => { TV_POS[k] = { tp: k === "short" ? "#2962ff" : "#089981", sl: "#f23645", op: 20, ...((c && c.posSty && c.posSty[k]) || {}) }; });
   Object.assign(TV_ZONE, TV_ZONE0, (c && c.zoneCol) || {}); Object.assign(TV_LIQ, TV_LIQ0, (c && c.liqCol) || {}); Object.assign(TV_STRUCT, TV_STRUCT0, (c && c.structCol) || {}); TV_RECT_OP = c && c.rectOp != null ? c.rectOp / 100 : 0.2; };
 const TV_LIQ0 = { BSL: "#f23645", SSL: "#089981" };
 const TV_LIQ = { ...TV_LIQ0 };
@@ -1263,13 +1263,13 @@ const TV_CFG0 = {
         color: { asia: "#4caf50", london: "#2962ff", ny: "#f23645", lc: "#9c27b0", nypm: "#ff9800" } },
   lv: { pd: true, pw: true, pdh: true, pdl: true, pwh: true, pwl: true, pdColor: "#131722", pwColor: "#2962ff" },
   st: { swings: false, bos: false, mss: false, eq: false, fvg: false, len: 3 },
-  grid: false, hideFlat: true, up: "#73caa3", down: "#000000", bordUp: "#000000", bordDn: "#131722", wickUp: "#131722", wickDn: "#131722", themeOn: 10, vid1: true, vid2: true, logo: false,
+  grid: false, hideFlat: true, up: "#4ecda0", down: "#000000", bordUp: "#000000", bordDn: "#131722", wickUp: "#131722", wickDn: "#131722", themeOn: 10, vid1: true, vid2: true, logo: false,
   body: true, bord: true, wick: true, prec: "def", stTitle: true, stTitleMode: "sym", stVals: true, stChg: true, stIndT: true,
   lastVal: true, lastLine: false, countdown: false, bg: "#ffffff", vGrid: false, hGrid: false, xhCol: "#9598a1", xhStyle: 3, wmark: false, txtCol: "#131722", txtSize: 12, lnCol: "#e0e3eb", mTop: 10, mBot: 8, mRight: 32,
   cap: 50000, slP: 15, rr: 1, risk: 1, qty: 1, yearReset: true, showClosed: false, autoBE: false, autoBEpct: 50, layout: "2v", ltf: [240, 15, 1440], miss: false,
 };
 function tvLoadCfg() { const r = tvLoadCfg0(); tvApplyZones(r); return r; }
-function tvLoadCfg0() { try { const v = JSON.parse(localStorage.getItem("tjp_tv_cfg")); if (v && !v.rr11) { v.rr = 1; v.rr11 = true; } if (v && !v.risk1) { v.risk = 1; v.risk1 = true; } if (v && !v.vid2) { v.vid2 = true; v.countdown = false; if (v.themeOn === 10 || v.up === "#22ab94") Object.assign(v, { bordUp: "#131722", bordDn: "#131722", wickUp: "#131722", wickDn: "#131722" }); } if (v && !v.vid1) { v.vid1 = true; Object.assign(v, { bg: "#ffffff", up: "#73caa3", down: "#000000", bordUp: "#000000", bordDn: "#131722", wickUp: "#131722", wickDn: "#131722", dark: false, themeOn: 10 }); } /* bougies comme TradingView (vidéo) */ if (v && !v.tvc2) { v.tvc2 = true; v.zoneCol = {}; v.zoneSty = {}; } if (v && !v.tvc1) { v.tvc1 = true; if (!v.up || v.up === "#22ab94") { v.up = "#73caa3"; v.down = "#000000"; } if (Array.isArray(v.themes) && v.themes[10] && v.themes[10].up === "#22ab94") v.themes[10] = { ...v.themes[10], up: "#73caa3", down: "#000000" }; } if (v) { if (v.tf === 5) v.tf = 15; if (Array.isArray(v.ltf)) v.ltf = v.ltf.map((x) => (x === 5 ? 15 : x)); } if (v && !v.lay2) { v.lay2 = true; v.layout = "2v"; v.ltf = [240, 15, 1440]; v.tf = 15; } if (v) return { ...TV_CFG0, ...v, kz: { ...TV_CFG0.kz, ...v.kz, color: { ...TV_CFG0.kz.color, ...(v.kz || {}).color } }, lv: { ...TV_CFG0.lv, ...v.lv }, st: { ...TV_CFG0.st, ...(v.st || {}) } }; } catch (e) {} return TV_CFG0; }
+function tvLoadCfg0() { try { const v = JSON.parse(localStorage.getItem("tjp_tv_cfg")); if (v && !v.rr11) { v.rr = 1; v.rr11 = true; } if (v && !v.risk1) { v.risk = 1; v.risk1 = true; } if (v && !v.vid2) { v.vid2 = true; v.countdown = false; if (v.themeOn === 10 || v.up === "#22ab94") Object.assign(v, { bordUp: "#131722", bordDn: "#131722", wickUp: "#131722", wickDn: "#131722" }); } if (v && !v.vid1) { v.vid1 = true; Object.assign(v, { bg: "#ffffff", up: "#4ecda0", down: "#000000", bordUp: "#000000", bordDn: "#131722", wickUp: "#131722", wickDn: "#131722", dark: false, themeOn: 10 }); } /* bougies comme TradingView (vidéo) */ if (v && !v.tvc3) { v.tvc3 = true; if (!v.up || v.up === "#73caa3" || v.up === "#22ab94") { v.up = "#4ecda0"; v.down = "#000000"; } if (Array.isArray(v.themes) && v.themes[10]) v.themes[10] = { ...v.themes[10], up: "#4ecda0", down: "#000000" }; v.posSty = undefined; } if (v && !v.tvc2) { v.tvc2 = true; v.zoneCol = {}; v.zoneSty = {}; } if (v && !v.tvc1) { v.tvc1 = true; if (!v.up || v.up === "#22ab94") { v.up = "#73caa3"; v.down = "#000000"; } if (Array.isArray(v.themes) && v.themes[10] && v.themes[10].up === "#22ab94") v.themes[10] = { ...v.themes[10], up: "#73caa3", down: "#000000" }; } if (v) { if (v.tf === 5) v.tf = 15; if (Array.isArray(v.ltf)) v.ltf = v.ltf.map((x) => (x === 5 ? 15 : x)); } if (v && !v.lay2) { v.lay2 = true; v.layout = "2v"; v.ltf = [240, 15, 1440]; v.tf = 15; } if (v) return { ...TV_CFG0, ...v, kz: { ...TV_CFG0.kz, ...v.kz, color: { ...TV_CFG0.kz.color, ...(v.kz || {}).color } }, lv: { ...TV_CFG0.lv, ...v.lv }, st: { ...TV_CFG0.st, ...(v.st || {}) } }; } catch (e) {} return TV_CFG0; }
 /* options graphique façon TradingView (Symbole · Ligne d'état · Échelles et lignes · Toile) */
 /* graphique sombre : les textes / traits très foncés du calque deviennent clairs (sinon invisibles sur fond sombre) */
 const tvDarkCtx = (c, isDark) => { if (c.__dk) return c; c.__dk = 1; const P = CanvasRenderingContext2D.prototype;
@@ -2328,7 +2328,7 @@ function BacktestLab({ onSave, onDelete, appTrades = [], getApp }) {
         const bx = inside ? x1 + 4 : Math.max(4, Math.min(cw - w - 4, x2 - w)), by = inside ? (up ? Math.min(yTop, ye) + 4 : Math.max(yTop, ye) - h - 4) : (top - h - 6 > 2 ? top - h - 6 : Math.max(...ys2) + 6);
         c.fillStyle = "rgba(255,255,255,0.92)"; c.fillRect(bx, by, w, h); c.strokeStyle = "#e0e3eb"; c.strokeRect(bx + 0.5, by + 0.5, w - 1, h - 1); c.fillStyle = "#131722"; lines.forEach((t, k) => c.fillText(t, bx + 6, by + 10 + k * 15)); c.restore(); };
       const closed = tr.status === "closed";
-      if (!closed && tr.tl) { /* style TradeLocker : lignes pointillées sur toute la largeur + montant en $ qui suit la ligne */
+      if (!closed && tr.tl && tr.slOff && tr.tpOff) { /* style TradeLocker : lignes pointillées sur toute la largeur + montant en $ qui suit la ligne */
         const W = cw - (R.chart ? R.chart.priceScale("right").width() : 60); const usd = (px) => ((px - tr.entry) * tr.side / TV_PIP) * TV_PIPVAL * tr.lots;
         const money = (v) => (v >= 0 ? "+" : "-") + "US$" + Math.abs(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
         const line = (y, col, dash) => { c.strokeStyle = col; c.lineWidth = 1; c.setLineDash(dash); c.beginPath(); c.moveTo(0, Math.round(y) + 0.5); c.lineTo(W, Math.round(y) + 0.5); c.stroke(); c.setLineDash([]); };
@@ -2348,7 +2348,7 @@ function BacktestLab({ onSave, onDelete, appTrades = [], getApp }) {
       c.globalAlpha = closed ? 0.5 : 1;
       /* pas de TP / pas de SL : pas de zone verte / rouge (sinon un grand rectangle part jusqu'en haut du graphique) */
       if (!tr.tpOff) { const PS = TV_POS[tr.side > 0 ? "long" : "short"]; const pend = tr.status === "pending"; /* ordre pas encore touché : couleurs grises, en position : couleurs pleines */ c.fillStyle = pend ? tvAlpha(PS.tp, PS.op / 200) : R.cfg.tpLive && tr.status === "open" ? tvAlpha("#089981", PS.op / 100 + 0.02) : tvAlpha(PS.tp, PS.op / 100); c.fillRect(x1, Math.min(ye, yt), x2 - x1, Math.abs(yt - ye)); }
-      if (!tr.slOff) { c.fillStyle = tr.status === "pending" ? tvAlpha(TV_POS[tr.side > 0 ? "long" : "short"].sl, TV_POS[tr.side > 0 ? "long" : "short"].op / 200) : tvAlpha(TV_POS[tr.side > 0 ? "long" : "short"].sl, TV_POS[tr.side > 0 ? "long" : "short"].op / 100); c.fillRect(x1, Math.min(ye, ys), x2 - x1, Math.abs(ys - ye)); { c.save(); c.strokeStyle = tr.status === "pending" ? "rgba(19,23,34,0.45)" : "#131722"; c.lineWidth = 1; c.setLineDash(tr.status === "pending" ? [4, 3] : []); c.beginPath(); c.moveTo(x1, Math.round(ye) + 0.5); c.lineTo(x2, Math.round(ye) + 0.5); c.stroke(); c.restore(); } /* ligne d'entrée noire comme TradingView (pointillée tant que l'ordre n'est pas touché) */ } if (R.shotMode && R.selTr === tr) { /* photo : position bien visible (contours pleins, ligne d'entrée, TP / SL écrits) */
+      if (!tr.slOff) { c.fillStyle = tr.status === "pending" ? tvAlpha(TV_POS[tr.side > 0 ? "long" : "short"].sl, TV_POS[tr.side > 0 ? "long" : "short"].op / 200) : tvAlpha(TV_POS[tr.side > 0 ? "long" : "short"].sl, TV_POS[tr.side > 0 ? "long" : "short"].op / 100); c.fillRect(x1, Math.min(ye, ys), x2 - x1, Math.abs(ys - ye)); { c.save(); c.strokeStyle = tr.status === "pending" ? "rgba(0,0,0,0.45)" : "#000000"; c.lineWidth = 1; c.setLineDash(tr.status === "pending" ? [4, 3] : []); c.beginPath(); c.moveTo(x1, Math.round(ye) + 0.5); c.lineTo(x2, Math.round(ye) + 0.5); c.stroke(); c.restore(); } /* ligne d'entrée noire comme TradingView (pointillée tant que l'ordre n'est pas touché) */ } if (R.shotMode && R.selTr === tr) { /* photo : position bien visible (contours pleins, ligne d'entrée, TP / SL écrits) */
         const PS2 = TV_POS[tr.side > 0 ? "long" : "short"]; c.save(); c.lineWidth = 2; const xa = Math.round(x1) + 0.5, wd = Math.round(x2 - x1);
         if (!tr.tpOff && yt != null) { c.fillStyle = tvAlpha(PS2.tp, 0.14); c.fillRect(x1, Math.min(ye, yt), x2 - x1, Math.abs(yt - ye)); c.strokeStyle = PS2.tp; c.strokeRect(xa, Math.round(Math.min(ye, yt)) + 0.5, wd, Math.round(Math.abs(yt - ye))); }
         if (!tr.slOff) { c.fillStyle = tvAlpha(PS2.sl, 0.14); c.fillRect(x1, Math.min(ye, ys), x2 - x1, Math.abs(ys - ye)); c.strokeStyle = PS2.sl; c.strokeRect(xa, Math.round(Math.min(ye, ys)) + 0.5, wd, Math.round(Math.abs(ys - ye))); }
@@ -2395,7 +2395,7 @@ function BacktestLab({ onSave, onDelete, appTrades = [], getApp }) {
         c.beginPath(); c.moveTo(0, yy); c.lineTo(x1, yy); c.moveTo(x2, yy); c.lineTo(cw, yy); c.stroke(); c.setLineDash([]);
       }
       if (!closed) {
-        tagList.push(...(tr.tpOff ? [] : [[tr.tp, "#089981"]]), [tr.entry, "#131722"], ...(tr.slOff ? [] : [[tr.sl, TV.red]]));
+        tagList.push(...(tr.tpOff ? [] : [[tr.tp, TV_POS[tr.side > 0 ? "long" : "short"].tp]]), [tr.entry, "#131722"], ...(tr.slOff ? [] : [[tr.sl, TV.red]]));
         /* poignées : carrés TP / SL dans le coin gauche, ronds à l'entrée (gauche = déplacer, droite = longueur) */
         const sq = (x, y) => { c.fillStyle = "#fff"; c.strokeStyle = TV.blue; c.lineWidth = 1.5; c.fillRect(x - 5, y - 5, 10, 10); c.strokeRect(x - 5, y - 5, 10, 10); };
         const ci = (x, y) => { c.fillStyle = "#fff"; c.strokeStyle = TV.blue; c.lineWidth = 1.5; c.beginPath(); c.arc(x, y, 5, 0, 7); c.fill(); c.stroke(); };
@@ -2556,7 +2556,7 @@ function BacktestLab({ onSave, onDelete, appTrades = [], getApp }) {
         const near = (hx, hy) => Math.abs(x - hx) < 8 && Math.abs(y - hy) < 8;
         if (!tr.tpOff && near(B.x1, B.yt)) return { tr, kind: "tp" }; if (!tr.slOff && near(B.x1, B.ys)) return { tr, kind: "sl" };
         if (near(B.x1, B.ye)) return { tr, kind: "move" }; if (near(B.x2, B.ye)) return { tr, kind: "end" };
-        if ((tr.status === "closed" || !tr.tl) && (x < B.x1 - 4 || x > B.x2 + 4)) continue;
+        if ((tr.status === "closed" || !(tr.tl && tr.slOff && tr.tpOff)) && (x < B.x1 - 4 || x > B.x2 + 4)) continue;
         if (!tr.tpOff && Math.abs(B.yt - y) < 5) return { tr, kind: "tp" }; if (!tr.slOff && Math.abs(B.ys - y) < 5) return { tr, kind: "sl" };
         if (tr.status === "pending" && Math.abs(B.ye - y) < 5) return { tr, kind: "move" };
       }
@@ -3757,7 +3757,7 @@ const TV_THEMES0 = [
   { name: "Bleu et rouge", bg: "#ffffff", up: "#2962ff", down: "#f23645" },
   { name: "Pastel", bg: "#fbfbfd", up: "#8fd3b6", down: "#f2a7a7" },
 ];
-const tvThemeSlots = (c) => { const t = (c && c.themes) || []; return Array.from({ length: 20 }, (_, i) => (t[i] !== undefined ? t[i] : i < 10 ? { ...TV_THEMES0[i] } : i === 10 ? { name: "Comme la vidéo", bg: "#ffffff", up: "#73caa3", down: "#000000", bordUp: "#000000", bordDn: "#131722", wickUp: "#131722", wickDn: "#131722" } : null)); };
+const tvThemeSlots = (c) => { const t = (c && c.themes) || []; return Array.from({ length: 20 }, (_, i) => (t[i] !== undefined ? t[i] : i < 10 ? { ...TV_THEMES0[i] } : i === 10 ? { name: "Comme la vidéo", bg: "#ffffff", up: "#4ecda0", down: "#000000", bordUp: "#000000", bordDn: "#131722", wickUp: "#131722", wickDn: "#131722" } : null)); };
 /* applique un thème : fond, bougies, grille ; le mode sombre suit le fond */
 const tvThemeApply = (n, th, i) => { const dk = tvLum(th.bg) < 90; Object.assign(n, { bg: th.bg, up: th.up, down: th.down, bordUp: th.bordUp || th.down, bordDn: th.bordDn || th.down, wickUp: th.wickUp || th.bordUp || th.down, wickDn: th.wickDn || th.bordDn || th.down, vGrid: !!th.grid, hGrid: !!th.grid, vGridCol: dk ? "#1e222d" : "#f0f3fa", hGridCol: dk ? "#1e222d" : "#f0f3fa", dark: dk, themeOn: i }); };
 /* Paramètres → Données : stockage dans le navigateur, paire par paire */
@@ -3992,8 +3992,8 @@ function TvSettings({ cfg, onClose, onApply, onLive, onImport, onCloseAll, initT
         {on("colors") && (() => {
           const zs = (k) => ({ ...((d.zoneSty || {})[k] || {}) });
           const setZ = (k, f) => set((n) => { n.zoneSty = { ...(n.zoneSty || {}) }; n.zoneSty[k] = { ...(n.zoneSty[k] || {}) }; f(n.zoneSty[k]); });
-          const ps = (k) => ({ tp: "#089981", sl: "#f23645", op: 20, ...((d.posSty || {})[k] || {}) });
-          const setP = (k, f) => set((n) => { n.posSty = { ...(n.posSty || {}) }; n.posSty[k] = { tp: "#089981", sl: "#f23645", op: 20, ...(n.posSty[k] || {}) }; f(n.posSty[k]); });
+          const ps = (k) => ({ tp: k === "short" ? "#2962ff" : "#089981", sl: "#f23645", op: 20, ...((d.posSty || {})[k] || {}) });
+          const setP = (k, f) => set((n) => { n.posSty = { ...(n.posSty || {}) }; n.posSty[k] = { tp: k === "short" ? "#2962ff" : "#089981", sl: "#f23645", op: 20, ...(n.posSty[k] || {}) }; f(n.posSty[k]); });
           const slider = (v, on) => <span style={{ display: "inline-flex", alignItems: "center", gap: 10 }}><input type="range" min="0" max="100" value={v} onChange={(e) => on(+e.target.value)} style={{ width: 150, accentColor: TV.blue }} /><span style={{ width: 40, textAlign: "right", fontSize: 13 }}>{v} %</span></span>;
           const F = (lab, ctl) => <div style={{ ...row, fontSize: 14 }}><span>{lab}</span>{ctl}</div>;
           const zoneEd = (k) => { const z = zs(k), base = (d.zoneCol || {})[k] || TV_ZONE0[k]; return <>
@@ -4226,7 +4226,7 @@ function TvMini({ pos, rows, ci, getAgg, min, setMin, trades, tz, cfg, blind, R,
       const sp = RR.trSpan ? RR.trSpan(tr) : { t1: tr.openT || tr.placedT, t2: now }; if (sp.t1 == null) continue;
       const x1 = xOf(sp.t1), x2 = xOf(sp.t2); if (x2 == null && x1 == null) continue; const X1 = Math.round(x1 ?? 0); let X2 = Math.round(x2 ?? cw); if (X2 < X1 + 30) X2 = X1 + 30;
       const ye = y(tr.entry), yt = y(tr.tp), ys = y(tr.sl); if (ye == null) continue; const closed = tr.status === "closed";
-      if (!closed && tr.tl) { /* même style TradeLocker que le graphique principal */ const W = cw - 60; const usd = (px) => ((px - tr.entry) * tr.side / TV_PIP) * TV_PIPVAL * tr.lots; const money = (v) => (v >= 0 ? "+" : "-") + "US$" + Math.abs(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      if (!closed && tr.tl && tr.slOff && tr.tpOff) { /* même style TradeLocker que le graphique principal */ const W = cw - 60; const usd = (px) => ((px - tr.entry) * tr.side / TV_PIP) * TV_PIPVAL * tr.lots; const money = (v) => (v >= 0 ? "+" : "-") + "US$" + Math.abs(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
         const ln = (yy, col, dash) => { if (yy == null) return; g.strokeStyle = col; g.lineWidth = 1; g.setLineDash(dash); g.beginPath(); g.moveTo(0, Math.round(yy) + 0.5); g.lineTo(W, Math.round(yy) + 0.5); g.stroke(); g.setLineDash([]); };
         let sh = 0; const tg = (yy, txt, col) => { if (yy == null) return 0; g.font = "600 11px " + TV_FONT; const w = g.measureText(txt).width + 12, h = 18, y0 = Math.round(yy - h / 2), x0 = Math.max(4, W - w - 6 - sh); g.fillStyle = "#111317"; g.fillRect(x0, y0, w, h); g.strokeStyle = col; g.strokeRect(x0 + 0.5, y0 + 0.5, w - 1, h - 1); g.fillStyle = col; g.textBaseline = "middle"; g.fillText(txt, x0 + 6, y0 + h / 2 + 0.5); g.textBaseline = "alphabetic"; return w; };
         const bidN = RR.bidNow ? RR.bidNow() : null; const pl = tr.status === "open" && bidN != null ? usd(tr.side > 0 ? bidN : bidN + TV_SPREAD * TV_PIP) : null;
