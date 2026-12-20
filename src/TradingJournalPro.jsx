@@ -1632,6 +1632,8 @@ function BacktestLab({ onSave, onDelete, appTrades = [], getApp }) {
       c.fillStyle = "#131722"; c.font = `800 ${Math.round(15 * dpr)}px -apple-system, Segoe UI, sans-serif`; c.fillText("Emeieks Trade", 10 * dpr, hh + shot.height + fh / 2);
       let out = cv; if (small) { const k = Math.min(1, 2400 / cv.width); out = document.createElement("canvas"); out.width = Math.round(cv.width * k); out.height = Math.round(cv.height * k); out.getContext("2d").drawImage(cv, 0, 0, out.width, out.height); }
       const blob = await new Promise((r) => out.toBlob(r, small ? "image/jpeg" : "image/png", small ? 0.92 : undefined)); const name = `${TV_PAIR}_${new Date(bt * 1000).toISOString().slice(0, 16).replace(/[:T]/g, "-")}.png`;
+      /* libère tout de suite la mémoire des canvas temporaires : sur iPhone, Safari limite la mémoire totale des canvas et dégrade (floute) le graphique quand elle est pleine */
+      for (const k of [shot, cv, out]) { try { k.width = 0; k.height = 0; } catch (e) {} }
       return { blob, name }; };
   /* photo automatique à la fin d'un trade : SL et TP visibles, rangée dans « Après » du trade du journal backtest */
   /* cadre la photo : tout le trade visible (entrée -> sortie) et le SL / TP dans l'échelle de prix */
@@ -3719,6 +3721,15 @@ function TvWeekRecap({ R, wk, onClose, onNext }) {
       <div style={{ padding: 16, display: "flex", flexDirection: "column", gap: 12 }}>
         <div style={card}>
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 10 }}>{Object.keys(TV_SYMS).map((p) => { const has = ((cur.bias || {})[p] && Object.values(cur.bias[p]).some(Boolean)) || ((cur.notes || {})[p] || "").trim(); return <button key={p} onClick={() => setPair(p)} style={{ border: `1px solid ${pair === p ? TV.text : TV.border}`, background: pair === p ? TV.text : "#fff", color: pair === p ? "#fff" : TV.text, borderRadius: 8, padding: "5px 10px", fontSize: 12.5, fontWeight: 600, cursor: "pointer", fontFamily: TV_FONT }}>{p}{has ? " ✓" : ""}</button>; })}</div>
+          {(() => { /* annonces économiques de la semaine à venir (NFP, CPI, FOMC), heure de New York */ let L = []; try { L = (R.newsListX ? R.newsListX() : []).filter((x) => x.t >= t1 && x.t < t1 + 7 * 86400).sort((a, b) => a.t - b.t); } catch (e) {}
+            const col = { NFP: "#f57c00", CPI: "#0097a7", FOMC: "#c2185b" };
+            return <div style={{ marginBottom: 12, padding: "10px 12px", borderRadius: 10, background: "#fafbfc", border: `1px solid ${TV.border}` }}>
+              <div style={{ fontSize: 12, fontWeight: 700, color: TV.muted, marginBottom: 6 }}>ANNONCES ÉCO DE LA SEMAINE</div>
+              {L.length ? L.map((x, i) => { const d = new Date((x.t + tvNyOff(x.t)) * 1000); return <div key={i} style={{ display: "flex", alignItems: "center", gap: 10, padding: "5px 0", fontSize: 13.5 }}>
+                <span style={{ width: 92, color: TV.muted }}>{["Dim", "Lun", "Mar", "Mer", "Jeu", "Ven", "Sam"][d.getUTCDay()]} {d.getUTCDate()} · {String(d.getUTCHours()).padStart(2, "0")}:{String(d.getUTCMinutes()).padStart(2, "0")}</span>
+                <b style={{ color: col[x.n] || TV.text }}>{x.n}</b><span style={{ color: TV.muted, fontSize: 12.5 }}>{({ NFP: "Emplois US (forte volatilité)", CPI: "Inflation US", FOMC: "Décision de taux de la Fed (14h)" })[x.n] || ""}</span></div>; })
+                : <div style={{ fontSize: 13, color: TV.muted }}>Aucune grosse annonce (NFP, CPI, FOMC) cette semaine.</div>}
+            </div>; })()}
           {TV_BIAS_TF.map((tf) => <div key={tf} style={{ display: "flex", alignItems: "center", gap: 10, padding: "6px 0", borderTop: `1px solid ${TV.hover}` }}><b style={{ width: 34, fontSize: 13 }}>{tf}</b>
             {[["bull", "Bullish", TV.green], ["bear", "Bearish", TV.red], ["neutral", "Neutre", TV.muted]].map(([v, lab, col]) => { const on = B[tf] === v; return <button key={v} onClick={() => save((x) => ({ ...x, bias: { ...x.bias, [pair]: { ...(x.bias[pair] || {}), [tf]: on ? null : v } } }))} style={{ flex: 1, border: `1px solid ${on ? col : TV.border}`, background: on ? col : "#fff", color: on ? "#fff" : TV.text, borderRadius: 8, padding: "7px 0", fontSize: 13, fontWeight: 600, cursor: "pointer", fontFamily: TV_FONT }}>{lab}</button>; })}</div>)}
           {(() => { const txt = ((cur.notes || {})[pair]) ?? ""; const P = tvParseTrade(txt); return <>
