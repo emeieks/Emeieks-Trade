@@ -589,6 +589,7 @@ function GlobalStyle() {
       }
       @keyframes fadeIn { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: translateY(0); } }
       @keyframes spinSlow { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+      .tcase { transition: transform .15s ease, box-shadow .15s ease; } .tcase:hover { transform: translateY(-2px); box-shadow: 0 14px 30px -18px rgba(0,0,0,.35); }
       .spin-slow { animation: spinSlow 1.6s linear infinite; }
       .fade-in { animation: fadeIn .18s ease-out; }
       @keyframes drawerIn { from { transform: translateX(40px); opacity: 0; } to { transform: none; opacity: 1; } }
@@ -1640,12 +1641,17 @@ function BacktestLab({ onSave, onDelete, appTrades = [], getApp }) {
   /* cadre la photo : tout le trade visible (entrée -> sortie) et le SL / TP dans l'échelle de prix */
   const frameTrade = (tr) => { const undo = []; try { const ts = R.chart.timeScale(), lr = ts.getVisibleLogicalRange(); const data = R.series.data ? R.series.data() : [];
       const ix = (t) => { let lo = 0, hi = data.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (data[m].time <= t) lo = m; else hi = m - 1; } return lo; };
-      if (data.length && lr) { const a = ix(tr.openT), b = Math.max(ix(tr.closeT || tr.openT), tr.endT ? ix(tr.endT) : 0); const len = Math.max(4, b - a), span = Math.max(110, len * 4); /* photo moins zoomée : du contexte avant et après le trade */ ts.setVisibleLogicalRange({ from: a - (span - len) * 0.55, to: b + (span - len) * 0.45 }); undo.push(() => ts.setVisibleLogicalRange(lr)); }
+      if (data.length && lr) { const a = ix(tr.openT), b = Math.max(ix(tr.closeT || tr.openT), tr.endT ? ix(tr.endT) : 0); const len = Math.max(4, b - a), span = Math.max(140, len * 3); /* photo : beaucoup d'avant (contexte), le trade entier, un tout petit peu d'après */ ts.setVisibleLogicalRange({ from: a - (span - len) * 0.85, to: b + Math.max(6, (span - len) * 0.15) }); undo.push(() => ts.setVisibleLogicalRange(lr)); }
       const ps = [tr.entry, tr.sl0 ?? tr.sl, tr.sl, tr.tp, tr.exit].filter((x) => x != null && isFinite(x)); const lo = Math.min(...ps), hi = Math.max(...ps), pad = (hi - lo) * 0.35;
       R.shotRange = [lo - pad, hi + pad]; R.series.applyOptions({ autoscaleInfoProvider: (orig) => { const r = orig(), q = R.shotRange || (R.realRange && R.trades.some((x) => x.real && x.status === "open") ? R.realRange : null); if (!q || !r || !r.priceRange) return r; return { ...r, priceRange: { minValue: Math.min(r.priceRange.minValue, q[0]), maxValue: Math.max(r.priceRange.maxValue, q[1]) } }; } });
       undo.push(() => { R.shotRange = null; R.chart.timeScale().applyOptions({}); }); } catch (e) {} return () => undo.reverse().forEach((f) => { try { f(); } catch (e) {} }); };
-  const autoShot = R.autoShot = (tr) => { if (R.playingNow) { (R.shotWait = R.shotWait || []).push(tr); return; } const prev = R.selTr, hid0 = R.hidden; R.hidden = false; R.selTr = tr; R.shotMode = true; /* dessins toujours sur la photo */ R.dirty = true; const unframe = frameTrade(tr); try { rerender(); } catch (e) {}
-    setTimeout(async () => { try { let { blob, name } = await shotBlob(true); name = name.replace(/\.png$/, ".jpg"); setTimeout(() => window.dispatchEvent(new CustomEvent("tjp-trade-shot", { detail: { id: tr.appId, slot: "after", blob, name } })), 1500); } catch (e) {} R.shotMode = false; R.hidden = hid0; unframe(); R.dirty = true; if (R.selTr === tr) R.selTr = prev; }, 260); };
+  const autoShot = R.autoShot = (tr) => { if (R.playingNow) { (R.shotWait = R.shotWait || []).push(tr); return; } const prev = R.selTr, hid0 = R.hidden; R.hidden = false; R.selTr = tr; R.shotMode = true; /* dessins toujours sur la photo */ R.dirty = true;
+    /* le graphique ne bouge plus à l'écran : on fige l'image actuelle par-dessus pendant le cadrage de la photo */
+    let cover = null; try { const box = boxRef.current, cv = R.chart.takeScreenshot(), ov = ovRef.current; cover = document.createElement("canvas"); cover.width = cv.width; cover.height = cv.height; const g = cover.getContext("2d"); g.drawImage(cv, 0, 0); if (ov && ov.width) g.drawImage(ov, 0, 0, cv.width, cv.height); Object.assign(cover.style, { position: "absolute", left: 0, top: 0, width: box.clientWidth + "px", height: box.clientHeight + "px", zIndex: 30, pointerEvents: "none" }); box.appendChild(cover); } catch (e) { cover = null; }
+    const lr0 = (() => { try { return R.chart.timeScale().getVisibleLogicalRange(); } catch (e) { return null; } })();
+    const unframe = frameTrade(tr); try { rerender(); } catch (e) {}
+    const unfreeze = () => { try { if (lr0) R.chart.timeScale().setVisibleLogicalRange(lr0); R.series.priceScale().applyOptions({ autoScale: true }); } catch (e) {} requestAnimationFrame(() => requestAnimationFrame(() => { try { cover && cover.remove(); } catch (e) {} })); };
+    setTimeout(async () => { try { let { blob, name } = await shotBlob(true); name = name.replace(/\.png$/, ".jpg"); setTimeout(() => window.dispatchEvent(new CustomEvent("tjp-trade-shot", { detail: { id: tr.appId, slot: "after", blob, name } })), 1500); } catch (e) {} R.shotMode = false; R.hidden = hid0; unframe(); unfreeze(); R.dirty = true; if (R.selTr === tr) R.selTr = prev; }, 260); };
   /* copier l'image du graphique (à coller dans Discord, notes, etc.) — l'élément du presse-papier est créé tout de suite pour Safari / iPad */
   const copyShot = () => { setCamM(false); try { const pr = shotBlob().then((x) => x.blob.type === "image/png" ? x.blob : new Blob([x.blob], { type: "image/png" }));
       navigator.clipboard.write([new ClipboardItem({ "image/png": pr })]).then(() => setMsg("Image copiée : colle-la où tu veux (Ctrl/Cmd + V).")).catch(() => setMsg("Copie impossible dans ce navigateur : utilise Télécharger.")); } catch (e) { setMsg("Copie impossible dans ce navigateur : utilise Télécharger."); } };
@@ -2138,7 +2144,7 @@ function BacktestLab({ onSave, onDelete, appTrades = [], getApp }) {
     const now = R.rows[R.ci][0];
     const x1 = tToX(tr.anchorT ?? (tr.status === "pending" ? tr.placedT : tr.openT)); if (x1 === null) return null;
     let x2 = tr.endT != null ? tToX(tr.endT) : tr.status === "closed" ? tToX(tr.closeT) : Math.max(tToX(now) + 60, x1 + 160);
-    if (x2 === null || x2 < x1 + 30) x2 = x1 + 30;
+    if (x2 === null || x2 < x1 + 110) x2 = x1 + 110; /* trade fermé vite : boîte assez large pour voir Long/Short et le résultat */
     return { x1, x2, ye: pToY(tr.entry), ys: pToY(tr.sl), yt: pToY(tr.tp) };
   }
   /* même durée de boîte sur l'autre graphique */
@@ -2156,8 +2162,8 @@ function BacktestLab({ onSave, onDelete, appTrades = [], getApp }) {
       let run = null;
       const flush = () => {
         if (!run) return; const xa = ts.logicalToCoordinate(run.i0) - bs / 2, xb = ts.logicalToCoordinate(run.i1) + bs / 2, ya = pToY(run.h), yb = pToY(run.l);
-        const col = K.color[s.id] || "#2962ff"; c.fillStyle = tvAlpha(col, alpha); c.fillRect(xa, ya, xb - xa, yb - ya);
-        c.strokeStyle = tvAlpha(col, Math.min(1, alpha * 4)); c.lineWidth = 1; c.strokeRect(xa, ya, xb - xa, yb - ya);
+        const col = K.color[s.id] || "#2962ff"; /* sessions discrètes : fond très léger + contour pointillé fin, pour ne pas se confondre avec SIBI / TP */ c.fillStyle = tvAlpha(col, alpha * 0.35); c.fillRect(xa, ya, xb - xa, yb - ya);
+        c.save(); c.strokeStyle = tvAlpha(col, Math.min(0.55, alpha * 2.5)); c.lineWidth = 1; c.setLineDash([3, 3]); c.strokeRect(xa, ya, xb - xa, yb - ya); c.restore();
         if (K.mid) { const ym = pToY((run.h + run.l) / 2); c.setLineDash([4, 3]); c.beginPath(); c.moveTo(xa, ym); c.lineTo(xb, ym); c.stroke(); c.setLineDash([]); }
         if (K.labels) { c.fillStyle = col; c.font = "11px " + TV_FONT; c.fillText(s.n, xa + 2, ya - 4); }
         run = null;
@@ -2258,14 +2264,16 @@ function BacktestLab({ onSave, onDelete, appTrades = [], getApp }) {
     if (!PJ) R.lvTags = []; const L = R.cfg.lv; if (!(L.pd || L.pw) || !R.rows) return;
     const key = R.rows.length + "|" + R.cfg.hideFlat;
     if (!R.lvc || R.lvc.key !== key) R.lvc = { key, D: tvBuild(R.rows, 1440, R.cfg.hideFlat), W: tvBuild(R.rows, 10080, R.cfg.hideFlat) };
+    const used = []; /* PDL = PWL au même prix : un seul trait, étiquettes côte à côte, un seul prix sur l'échelle */
     const one = (A, col, hiName, loName) => {
       const k = tvBs(A.start, R.ci); if (k < 1) return; const pb = A.bars[k - 1];
       const xa = Math.max(0, tX(pb.time) ?? 0), xb = cw; if (xa >= cw) return;
       c.setLineDash([6, 4]); c.lineWidth = 1; c.strokeStyle = col; c.fillStyle = col; c.font = "12px " + TV_FONT;
       for (const [p, n, up] of [[pb.high, hiName, true], [pb.low, loName, false]]) {
         if (L[n.toLowerCase()] === false) continue;
-        const y = pY(p); if (y === null) continue; c.beginPath(); c.moveTo(xa, y); c.lineTo(xb, y); c.stroke();
-        const w = c.measureText(n).width; const xm = Math.min(cw - w - 70, Math.max(xa + 4, (xa + xb) / 2 - w / 2)); c.fillText(n, xm, up ? y - 6 : y + 15); if (!PJ) R.lvTags.push([p, col]); /* prix du niveau en couleur sur l'échelle (comme TradingView) */
+        const y = pY(p); if (y === null) continue; const dup = used.find((u) => Math.abs(u.y - y) < 3);
+        if (!dup) { c.beginPath(); c.moveTo(xa, y); c.lineTo(xb, y); c.stroke(); }
+        const w = c.measureText(n).width; const xm = dup ? dup.xr + 8 : Math.min(cw - w - 70, Math.max(xa + 4, (xa + xb) / 2 - w / 2)); c.fillText(n, xm, dup ? dup.ty : up ? y - 6 : y + 15); if (dup) dup.xr = xm + w; else { used.push({ y, xr: xm + w, ty: up ? y - 6 : y + 15 }); if (!PJ) R.lvTags.push([p, col]); } /* prix du niveau en couleur sur l'échelle (comme TradingView) */
       }
       c.setLineDash([]);
     };
@@ -2350,7 +2358,7 @@ function BacktestLab({ onSave, onDelete, appTrades = [], getApp }) {
         if (Math.abs(yt - ye) < 22) shift = ew; if (!tr.tpOff) tag(yt, `TP  ${money(usd(tr.tp))}`, tpc);
         R.trLabBottom = R.trLabBottom || {}; R.trLabBottom[tr.id] = Math.max(ys, yt) + 36;
         info(); continue; }
-      c.globalAlpha = closed ? 0.5 : 1;
+      c.globalAlpha = closed && !(R.shotMode && R.selTr === tr) ? 0.5 : 1;
       /* pas de TP / pas de SL : pas de zone verte / rouge (sinon un grand rectangle part jusqu'en haut du graphique) */
       if (!tr.tpOff) { const PS = TV_POS[tr.side > 0 ? "long" : "short"]; const pend = tr.status === "pending"; /* ordre pas encore touché : couleurs grises, en position : couleurs pleines */ c.fillStyle = pend ? tvAlpha(PS.tp, PS.op / 200) : R.cfg.tpLive && tr.status === "open" ? tvAlpha("#089981", PS.op / 100 + 0.02) : tvAlpha(PS.tp, PS.op / 100); c.fillRect(x1, Math.min(ye, yt), x2 - x1, Math.abs(yt - ye)); }
       if (!tr.slOff) { c.fillStyle = tr.status === "pending" ? tvAlpha(TV_POS[tr.side > 0 ? "long" : "short"].sl, TV_POS[tr.side > 0 ? "long" : "short"].op / 200) : tvAlpha(TV_POS[tr.side > 0 ? "long" : "short"].sl, TV_POS[tr.side > 0 ? "long" : "short"].op / 100); c.fillRect(x1, Math.min(ye, ys), x2 - x1, Math.abs(ys - ye)); { c.save(); c.strokeStyle = tr.status === "pending" ? "rgba(0,0,0,0.45)" : "#000000"; c.lineWidth = 1; c.setLineDash(tr.status === "pending" ? [4, 3] : []); c.beginPath(); c.moveTo(x1, Math.round(ye) + 0.5); c.lineTo(x2, Math.round(ye) + 0.5); c.stroke(); c.restore(); } /* ligne d'entrée noire comme TradingView (pointillée tant que l'ordre n'est pas touché) */ } if (R.shotMode && R.selTr === tr) { /* photo : position bien visible (contours pleins, ligne d'entrée, TP / SL écrits) */
@@ -2359,7 +2367,7 @@ function BacktestLab({ onSave, onDelete, appTrades = [], getApp }) {
         if (!tr.slOff) { c.fillStyle = tvAlpha(PS2.sl, 0.14); c.fillRect(x1, Math.min(ye, ys), x2 - x1, Math.abs(ys - ye)); c.strokeStyle = PS2.sl; c.strokeRect(xa, Math.round(Math.min(ye, ys)) + 0.5, wd, Math.round(Math.abs(ys - ye))); }
         c.strokeStyle = "#131722"; c.beginPath(); c.moveTo(x1, Math.round(ye) + 0.5); c.lineTo(x2, Math.round(ye) + 0.5); c.stroke();
         c.font = "700 13px " + TV_FONT; c.textBaseline = "middle"; const lab = (y, t, col) => { const w = c.measureText(t).width + 12; c.fillStyle = col; c.fillRect(x1 + 4, y - 10, w, 20); c.fillStyle = "#fff"; c.fillText(t, x1 + 10, y); };
-        if (!tr.tpOff && yt != null) lab(yt + (yt < ye ? 13 : -13), "TP", PS2.tp); if (!tr.slOff) lab(ys + (ys < ye ? 13 : -13), "SL", PS2.sl); lab(ye + (tr.side > 0 ? 13 : -13), (tr.side > 0 ? "Long" : "Short") + (tr.r != null && tr.status === "closed" ? (tr.r >= 0 ? "  +" : "  ") + tr.r.toFixed(2) + "R" : ""), "#131722"); c.restore(); } info();
+        if (!tr.tpOff && yt != null) lab(yt + (yt < ye ? 13 : -13), "TP", PS2.tp); if (!tr.slOff) lab(ys + (ys < ye ? 13 : -13), "SL", PS2.sl); lab(ye + (tr.side > 0 ? 13 : -13), (tr.side > 0 ? "Long" : "Short") + (tr.r != null && tr.status === "closed" ? (tr.r >= 0 ? "  +" : "  ") + tr.r.toFixed(2) + "R" : ""), tr.status === "closed" && tr.r != null ? (Math.abs(tr.r) < 0.1 ? "#787b86" : tr.r > 0 ? "#089981" : "#f23645") : "#131722"); c.restore(); } info();
       if (tr.status === "open") { const xn = Math.min(x2, tToX(now)), pn = tr.side > 0 ? bid() : ask(), yn = pToY(pn); c.fillStyle = (pn - tr.entry) * tr.side >= 0 ? "rgba(8,153,129,0.22)" : "rgba(242,54,69,0.22)"; c.fillRect(x1, Math.min(ye, yn), xn - x1, Math.abs(yn - ye)); c.setLineDash([4, 4]); c.strokeStyle = "#787b86"; c.lineWidth = 1; c.beginPath(); c.moveTo(x1, ye); c.lineTo(xn, yn); c.stroke(); c.setLineDash([]); }
       if (closed) { c.setLineDash([4, 4]); c.strokeStyle = "#787b86"; c.lineWidth = 1; c.beginPath(); c.moveTo(x1, ye); c.lineTo(tToX(tr.closeT), pToY(tr.exit)); c.stroke(); c.setLineDash([]); }
       c.strokeStyle = TV.text; c.lineWidth = 1; c.beginPath(); c.moveTo(x1, ye); c.lineTo(x2, ye); c.stroke();
@@ -4471,17 +4479,37 @@ function ReviewPage({ trades, settings, setSettings }) {
     </div>
   </div>;
 }
+/* case de trade façon récap : grande photo nette, badge Gain/Perte, nb de photos, date, résultat, tags */
+function TradeCaseCard({ t, onOpen }) {
+  const r = Number(t.resultR) || 0; const usd = Number(t.resultUsd) || 0; const open = t.status === "open";
+  const be = !open && (t.status === "breakeven" || Math.abs(r) < 0.1);
+  const shots = [t.screenshotAfter, t.screenshotBefore].filter(Boolean); const img = shots[0];
+  const [lb, col] = open ? ["Ouvert", C.purpleBright] : be ? ["BE", C.textSecondary] : r > 0 ? ["Gain", C.teal] : ["Perte", C.red];
+  const d = new Date(t.entryTime); const ds = isNaN(d) ? "" : d.toLocaleDateString("fr-FR", { day: "numeric", month: "short", year: "numeric" }) + ", " + d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+  const tags = [...new Set([t.setup, ...(t.tags || [])].filter(Boolean))].slice(0, 4);
+  const pill = { position: "absolute", top: 10, display: "inline-flex", alignItems: "center", gap: 5, padding: "4px 9px", borderRadius: 999, fontSize: 11.5, fontWeight: 800, background: "rgba(19,23,34,.82)", color: "#fff", backdropFilter: "blur(6px)" };
+  return <button onClick={() => onOpen(t.id)} className="tcase" style={{ padding: 0, textAlign: "left", border: `1px solid ${C.border}`, borderRadius: 16, overflow: "hidden", background: C.card, color: C.text, cursor: "pointer", fontFamily: "inherit", display: "flex", flexDirection: "column" }}>
+    <div style={{ position: "relative", aspectRatio: "16 / 10", background: "#fff", overflow: "hidden" }}>
+      {img ? <img loading="lazy" decoding="async" src={img} alt="" style={{ width: "100%", height: "100%", objectFit: "cover", objectPosition: "center", display: "block", imageRendering: "auto" }} /> : <div style={{ height: "100%", display: "grid", placeItems: "center", color: C.textMuted, fontSize: 12.5, background: C.bg }}>Pas de photo</div>}
+      <span style={{ ...pill, left: 10 }}><i style={{ width: 7, height: 7, borderRadius: 9, background: col }} />{lb}</span>
+      {shots.length > 0 && <span style={{ ...pill, right: 10 }}><ImageIcon size={12} />{shots.length}</span>}
+    </div>
+    <div style={{ padding: "12px 14px 14px", display: "flex", flexDirection: "column", gap: 6 }}>
+      <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}><span style={{ flex: 1, minWidth: 0, fontSize: 13.5, fontWeight: 700, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{ds}</span>{!open && <b className="tnum" style={{ fontSize: 15, color: be ? C.textMuted : r > 0 ? C.teal : C.red }}>{usd ? fmtUsdSigned(usd) : fmtR(r)}</b>}</div>
+      <div style={{ fontSize: 12.5, color: C.textMuted, display: "flex", alignItems: "center", gap: 6 }}><PairLogo pair={t.pair} size={16} />{[t.pair, t.direction === "short" || t.direction === "Short" ? "Short" : "Long", !open && fmtR(r)].filter(Boolean).join(" · ")}</div>
+      {tags.length > 0 && <div style={{ display: "flex", gap: 5, flexWrap: "wrap", marginTop: 2 }}>{tags.map((g) => <span key={g} style={{ fontSize: 11, fontWeight: 700, padding: "3px 8px", borderRadius: 999, background: C.purpleDim, color: C.purpleBright }}>{g}</span>)}</div>}
+    </div>
+  </button>;
+}
+const CASE_GRID = { display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 300px), 1fr))", gap: 16 };
 function GalleryPage({ trades, onOpen }) {
   const [f, setF] = useState("all");
   const L = (trades || []).filter((t) => t.screenshotAfter || t.screenshotBefore).filter((t) => f === "all" || (f === "w" ? (t.resultR || 0) > 0 : (t.resultR || 0) < 0));
   const seg = (on) => ({ border: "none", borderRadius: 8, padding: "7px 14px", fontSize: 13, fontWeight: 700, cursor: "pointer", fontFamily: "inherit", background: on ? C.purpleDim : "transparent", color: on ? C.purpleBright : C.textSecondary });
   return <div className="fade-in">
     <PageHeader title="Galerie" action={<div style={{ display: "flex", gap: 2, padding: 3, borderRadius: 10, background: C.card, border: `1px solid ${C.border}` }}>{[["all", "Tous"], ["w", "Gagnants"], ["l", "Perdants"]].map(([k, l]) => <button key={k} onClick={() => setF(k)} style={seg(f === k)}>{l}</button>)}</div>} />
-    {L.length ? <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))", gap: 14 }}>
-      {L.map((t) => { const r = Number(t.resultR) || 0; return <button key={t.id} onClick={() => onOpen(t.id)} style={{ padding: 0, textAlign: "left", border: `1px solid ${C.border}`, borderRadius: 10, overflow: "hidden", background: C.card, color: C.text, cursor: "pointer", fontFamily: "inherit" }}>
-        <div style={{ aspectRatio: "16 / 10", background: C.bg, overflow: "hidden" }}><img loading="lazy" decoding="async" src={t.screenshotAfter || t.screenshotBefore} alt="" style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} /></div>
-        <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 12px" }}><PairLogo pair={t.pair} size={26} /><div style={{ flex: 1, minWidth: 0 }}><div style={{ fontSize: 14, fontWeight: 700 }}>{t.pair}</div><div style={{ fontSize: 12, color: C.textMuted }}>{new Date(t.entryTime).toLocaleDateString("fr-FR", { day: "numeric", month: "short", year: "numeric" })}</div></div><b className="tnum" style={{ fontSize: 15, color: r > 0 ? C.teal : r < 0 ? C.red : C.textMuted }}>{fmtR(r)}</b></div>
-      </button>; })}
+    {L.length ? <div style={CASE_GRID}>
+      {L.map((t) => <TradeCaseCard key={t.id} t={t} onOpen={onOpen} />)}
     </div> : <div style={{ padding: 40, textAlign: "center", color: C.textMuted, border: `1px dashed ${C.border}`, borderRadius: 10 }}>Aucune capture</div>}
   </div>;
 }
@@ -5503,6 +5531,8 @@ function TradesList({ trades, onOpen: onOpenFull, onNew, onStatusChange, onHome,
   const [selOn, setSelOn] = useState(false); const [sel, setSel] = useState(() => new Set()); const [cfm, setCfm] = useState(false);
   const tog = (id) => setSel((p) => { const n = new Set(p); n.has(id) ? n.delete(id) : n.add(id); return n; });
   const [quickId, setQuickId] = useState(null);
+  const [cases, setCases] = useState(() => { try { return localStorage.getItem("tjp_cases") === "1"; } catch (e) { return false; } });
+  const setCasesP = (v) => { setCases(v); try { localStorage.setItem("tjp_cases", v ? "1" : "0"); } catch (e) {} };
   const onOpen = onPatch ? (id) => setQuickId(id) : onOpenFull;
   const quickTrade = quickId ? trades.find((t) => t.id === quickId) : null;
   // États appliqués (utilisés pour filtrer)
@@ -5634,6 +5664,7 @@ function TradesList({ trades, onOpen: onOpenFull, onNew, onStatusChange, onHome,
       {quickTrade && <QuickTradeModal key={quickTrade.id} trade={quickTrade} onClose={() => setQuickId(null)} onPatch={onPatch} onOpenFull={onOpenFull} appSettings={appSettings} />}
       <PageHeader title="Mes trades" action={
         <div style={{ display: "flex", gap: 8 }}>
+          <div style={{ display: "flex", gap: 2, padding: 3, borderRadius: 10, background: C.card, border: `1px solid ${C.border}` }}>{[[false, "Liste"], [true, "Cases"]].map(([k, l]) => <button key={l} onClick={() => setCasesP(k)} style={{ border: "none", borderRadius: 8, padding: "6px 12px", fontSize: 13, fontWeight: 700, cursor: "pointer", fontFamily: "inherit", background: cases === k ? C.purpleDim : "transparent", color: cases === k ? C.purpleBright : C.textSecondary }}>{l}</button>)}</div>
           {onDeleteMany && <button onClick={() => { setSelOn((v) => !v); setSel(new Set()); setCfm(false); }} style={{ ...btn.ghost, ...(selOn ? { color: C.purple, borderColor: C.purple } : {}) }}>{selOn ? "Terminer" : "Sélectionner"}</button>}
           <button onClick={() => exportToCsv(filtered)} style={btn.ghost} title="Exporter CSV" aria-label="Exporter CSV"><Download size={14} /></button>
         </div>
@@ -5705,6 +5736,8 @@ function TradesList({ trades, onOpen: onOpenFull, onNew, onStatusChange, onHome,
         <EmptyState icon={NotebookPen} title="Ton journal est vide" text="Chaque trade que tu prends mérite une fiche complète. Commence à documenter." action={<button onClick={onNew} style={{ ...btn.primary, marginTop: 8 }}>Ajouter mon premier trade</button>} />
       ) : filtered.length === 0 ? (
         <div style={{ color: C.textMuted, fontSize: 13, padding: "40px 0", textAlign: "center" }}>Aucun trade ne correspond à ces filtres.</div>
+      ) : cases && !selOn ? (
+        <div style={CASE_GRID}>{[...filtered].sort((a, b) => new Date(b.entryTime) - new Date(a.entryTime)).map((t) => <TradeCaseCard key={t.id} t={t} onOpen={onOpen} />)}</div>
       ) : (
         <>
           {/* Blocs mois accordéon */}
