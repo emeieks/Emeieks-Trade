@@ -3682,35 +3682,41 @@ function btAllTags(trades) { const s = new Set([...BT_MISTAKE_RULES.map((x) => x
 const BT_GOOD = ["Biais respecté", "Entrée dans le PD array", "Patience (attendu le setup)", "Bonne killzone", "SL bien placé", "TP réaliste", "Bonne gestion du trade", "Stratégie respectée"];
 const BT_BAD = ["Entrée trop tôt", "Entrée trop tard", "SL trop serré", "TP trop ambitieux", "Contre-tendance", "Pas de confirmation", "Hors killzone", "Meilleure entrée au retest"];
 function btInsights(t) { const R0 = t.rules || {}, P = R0.post, r = Number(t.resultR) || 0, out = []; const pd = btPdOf(t).map((x) => x.pd + (x.tf ? " " + x.tf : ""));
-  if (pd.length) out.push({ k: "pd", ic: "🧩", txt: pd.join(" + "), good: "Entrée dans le PD array" });
-  if (R0.strat) out.push({ k: "strat", ic: R0.stratOk ? "✅" : "⚠️", txt: R0.strat + (R0.stratOk ? " · respectée" : " · incomplète"), good: R0.stratOk ? "Stratégie respectée" : null, bad: R0.stratOk ? null : "Pas de confirmation" });
+  if (pd.length) out.push({ k: "pd", pi: "puzzle", ic: "🧩", txt: pd.join(" + "), good: "Entrée dans le PD array" });
+  if (R0.strat) out.push({ k: "strat", pi: R0.stratOk ? "check" : "shield", ic: R0.stratOk ? "✅" : "⚠️", txt: R0.strat + (R0.stratOk ? " · respectée" : " · incomplète"), good: R0.stratOk ? "Stratégie respectée" : null, bad: R0.stratOk ? null : "Pas de confirmation" });
   if (P) { const risk = Math.abs((t.entryPrice || 0) - (t.stopLoss || 0)) || 1;
-    if (P.maeR >= 0.3 && P.maeR < 1) out.push({ k: "retest", ic: "🎯", txt: `Retest${P.zone ? " du " + P.zone : ""} à ${P.adv} (−${P.maeR.toFixed(2)} R) : meilleure entrée possible`, bad: "Meilleure entrée au retest" });
-    else if (P.maeR < 0.15 && r > 0) out.push({ k: "sniper", ic: "💎", txt: "Entrée précise (−" + P.maeR.toFixed(2) + " R max)", good: "Patience (attendu le setup)" });
-    if (r < 0 && P.mfeR >= 1) out.push({ k: "mfe", ic: "💡", txt: `+${P.mfeR.toFixed(2)} R avant le SL : un BE l'aurait sauvé`, bad: "TP trop ambitieux" });
-    if (r < 0 && P.mfeR < 0.5) out.push({ k: "early", ic: "⏱️", txt: `Seulement +${Math.max(0, P.mfeR).toFixed(2)} R avant le SL : entrée trop tôt`, bad: "Entrée trop tôt" });
-    if (r > 0 && P.mfeR > r + 1) out.push({ k: "more", ic: "📈", txt: `Le prix est allé à +${P.mfeR.toFixed(2)} R : TP plus loin possible` }); }
-  if (r < 0 && !P) out.push({ k: "loss", ic: "🔍", txt: "Perdant : confirmation (MSS, sweep) ?" });
-  if (t.exitReason === "TP" || R0.exitReason === "TP") out.push({ k: "tp", ic: "✅", txt: "TP atteint", good: "TP réaliste" });
+    if (P.maeR >= 0.3 && P.maeR < 1) out.push({ k: "retest", pi: "target", ic: "🎯", txt: `Retest${P.zone ? " du " + P.zone : ""} à ${P.adv} (−${P.maeR.toFixed(2)} R) : meilleure entrée possible`, bad: "Meilleure entrée au retest" });
+    else if (P.maeR < 0.15 && r > 0) out.push({ k: "sniper", pi: "diamond", ic: "💎", txt: "Entrée précise (−" + P.maeR.toFixed(2) + " R max)", good: "Patience (attendu le setup)" });
+    if (r < 0 && P.mfeR >= 1) out.push({ k: "mfe", pi: "bolt", ic: "💡", txt: `+${P.mfeR.toFixed(2)} R avant le SL : un BE l'aurait sauvé`, bad: "TP trop ambitieux" });
+    if (r < 0 && P.mfeR < 0.5) out.push({ k: "early", pi: "clock", ic: "⏱️", txt: `Seulement +${Math.max(0, P.mfeR).toFixed(2)} R avant le SL : entrée trop tôt`, bad: "Entrée trop tôt" });
+    if (r > 0 && P.mfeR > r + 1) out.push({ k: "more", pi: "up", ic: "📈", txt: `Le prix est allé à +${P.mfeR.toFixed(2)} R : TP plus loin possible` }); }
+  if (r < 0 && !P) out.push({ k: "loss", pi: "down", ic: "🔍", txt: "Perdant : confirmation (MSS, sweep) ?" });
+  if (t.exitReason === "TP" || R0.exitReason === "TP") out.push({ k: "tp", pi: "check", ic: "✅", txt: "TP atteint", good: "TP réaliste" });
   return out; }
+/* icônes premium (dessinées pour le site) : pastille dégradée + pictogramme fin */
+const PI_COL = { target: ["#6d5dfc", "#a78bfa"], diamond: ["#06b6d4", "#67e8f9"], bolt: ["#f59e0b", "#fcd34d"], shield: ["#ef4444", "#fca5a5"], chart: ["#10b981", "#6ee7b7"], puzzle: ["#8b5cf6", "#c4b5fd"], check: ["#10b981", "#86efac"], clock: ["#f97316", "#fdba74"], star: ["#eab308", "#fde68a"], flask: ["#3b82f6", "#93c5fd"], up: ["#10b981", "#6ee7b7"], down: ["#ef4444", "#fca5a5"] };
+const PI_PATH = { target: <><circle cx="12" cy="12" r="7" /><circle cx="12" cy="12" r="3.2" /><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3" /></>, diamond: <><path d="M7 4h10l4 5-9 11L3 9z" /><path d="M3 9h18M9 4l3 16M15 4l-3 16" /></>, bolt: <path d="M13 2 5 13h6l-1 9 8-11h-6z" />, shield: <><path d="M12 3 4.5 6v5.5c0 4.6 3.2 8.4 7.5 9.5 4.3-1.1 7.5-4.9 7.5-9.5V6z" /><path d="M12 8v4.5M12 15.5v.5" /></>, chart: <><path d="M4 19V5M4 19h16" /><path d="m7 15 4-4 3 3 5-6" /></>, puzzle: <path d="M9 4h4v2.2a1.8 1.8 0 1 0 3.6 0V4H20v5h-2.2a1.8 1.8 0 1 0 0 3.6H20V20h-4.4v-2.2a1.8 1.8 0 1 0-3.6 0V20H4v-6.4h2.2a1.8 1.8 0 1 0 0-3.6H4V4z" />, check: <><circle cx="12" cy="12" r="8.5" /><path d="m8 12.3 2.7 2.7L16.3 9.4" /></>, clock: <><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></>, star: <path d="m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z" />, flask: <><path d="M9.5 3.5h5M10.5 3.5v5.3L5 18.5A1.5 1.5 0 0 0 6.3 20.5h11.4a1.5 1.5 0 0 0 1.3-2L13.5 8.8V3.5" /><path d="M7.6 14.5h8.8" /></>, up: <><path d="M4 17 10 11l3.5 3.5L20 8" /><path d="M15 8h5v5" /></>, down: <><path d="M4 7l6 6 3.5-3.5L20 16" /><path d="M15 16h5v-5" /></> };
+function PIcon({ k, size = 34 }) { const [a, b] = PI_COL[k] || PI_COL.target; const id = "pi" + k;
+  return <span style={{ width: size, height: size, borderRadius: size * 0.3, flexShrink: 0, display: "inline-flex", alignItems: "center", justifyContent: "center", background: `linear-gradient(145deg, ${a}, ${b})`, boxShadow: `0 6px 16px -6px ${a}aa, inset 0 1px 0 rgba(255,255,255,.35)` }}>
+    <svg width={size * 0.56} height={size * 0.56} viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{PI_PATH[k] || PI_PATH.target}</svg></span>; }
 /* tableau : même SL, TP à 1 R / 1,5 R / 2 R, comparé au trade réel */
 function BtAltTable({ t, box }) { if (!(t.rules || {}).alt || !(t.rules.alt.v >= 5)) return null;  const A = t.rules.alt; const ru = A.riskUsd || (Math.abs(Number(t.resultR)) > 0.05 ? Math.abs((Number(t.resultUsd) || 0) / Number(t.resultR)) : 0); const real = Number(t.resultR) || 0;
       const fmt = (v) => (v >= 0 ? "+" : "-") + "$" + Math.abs(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-      return <div style={box}><div style={{ fontSize: 15, fontWeight: 800, marginBottom: 4, display: "flex", alignItems: "center", gap: 8 }}>Même SL, autre cible{A.ok === true && <span title="Le même calcul refait ton vrai trade et retrouve ton résultat" style={{ fontSize: 11, fontWeight: 700, background: C.teal + "22", color: C.teal, borderRadius: 999, padding: "2px 8px" }}>✓ vérifié</span>}{A.ok === false && <span title="Le calcul ne retrouve pas exactement ton trade (sortie manuelle, SL déplacé…)" style={{ fontSize: 11, fontWeight: 700, background: C.amber + "22", color: C.amber, borderRadius: 999, padding: "2px 8px" }}>≈ à vérifier</span>}</div><div style={{ fontSize: 12.5, color: C.textMuted, marginBottom: 8 }}>Position initiale (même entrée, même SL) avec un TP à 1 R, 1,5 R ou 2 R{A.be ? " · BE automatique à mi-chemin" : ""}</div>
-        {[["r1", "TP 1 R", 1], ["r15", "TP 1,5 R", 1.5], ["r2", "TP 2 R", 2]].map(([k, l, tg]) => { const v = A[k]; if (v == null) return null; const ok = v >= tg - 0.001, sl = v <= -0.999; const best = v > real + 0.05;
+      return <div style={box}><div style={{ fontSize: 15, fontWeight: 800, marginBottom: 12, display: "flex", alignItems: "center", gap: 10, fontSize: 16 }}><PIcon k="target" size={30} />TP potentiel{A.ok === true && <span title="Le même calcul refait ton vrai trade et retrouve ton résultat" style={{ fontSize: 11, fontWeight: 700, background: C.teal + "22", color: C.teal, borderRadius: 999, padding: "2px 8px" }}>✓ vérifié</span>}{A.ok === false && <span title="Le calcul ne retrouve pas exactement ton trade (sortie manuelle, SL déplacé…)" style={{ fontSize: 11, fontWeight: 700, background: C.amber + "22", color: C.amber, borderRadius: 999, padding: "2px 8px" }}>≈ à vérifier</span>}</div>
+        {[["r1", "1 R", 1], ["r15", "1,5 R", 1.5], ["r2", "2 R", 2]].map(([k, l, tg]) => { const v = A[k]; if (v == null) return null; const ok = v >= tg - 0.001, sl = v <= -0.999; const best = v > real + 0.05;
           return <div key={k} style={{ display: "flex", alignItems: "center", gap: 10, padding: "9px 0", borderTop: `1px solid ${C.border}` }}>
             <span style={{ width: 78, fontSize: 13.5, fontWeight: 700 }}>{l}</span>
-            <span style={{ flex: 1, fontSize: 13, color: ok ? C.teal : sl ? C.red : C.textSecondary, fontWeight: 650 }}>{ok ? "✅ Touché" : sl ? "❌ SL touché avant" : Math.abs(v) < 0.001 ? "➖ Sorti à BE" : "⏸ Pas atteint (sortie au prix)"}{(A.amb || {})[k] && <span title="SL et cible dans la même bougie M15 : compté comme SL (prudent)" style={{ marginLeft: 8, fontSize: 11.5, color: C.amber }}>⚠ même bougie</span>}{best && <span style={{ marginLeft: 8, fontSize: 11.5, fontWeight: 700, background: C.teal + "22", color: C.teal, borderRadius: 999, padding: "2px 8px" }}>mieux que ton trade</span>}</span>
+            <span style={{ flex: 1, fontSize: 13, color: ok ? C.teal : sl ? C.red : C.textSecondary, fontWeight: 650 }}>{ok ? <><i style={{ display: "inline-block", width: 8, height: 8, borderRadius: 9, background: C.teal, marginRight: 8 }} />TP touché</> : sl ? <><i style={{ display: "inline-block", width: 8, height: 8, borderRadius: 9, background: C.red, marginRight: 8 }} />SL touché</> : Math.abs(v) < 0.001 ? <><i style={{ display: "inline-block", width: 8, height: 8, borderRadius: 9, background: C.textMuted, marginRight: 8 }} />BE</> : <><i style={{ display: "inline-block", width: 8, height: 8, borderRadius: 9, background: C.textMuted, marginRight: 8 }} />Pas atteint</>}{(A.amb || {})[k] && <span title="SL et cible dans la même bougie M15 : compté comme SL (prudent)" style={{ marginLeft: 8, fontSize: 11.5, color: C.amber }}>⚠ même bougie</span>}{best && <span style={{ marginLeft: 8, fontSize: 11.5, fontWeight: 700, background: C.teal + "22", color: C.teal, borderRadius: 999, padding: "2px 8px" }}>mieux que ton trade</span>}</span>
             <b className="tnum" style={{ fontSize: 13.5, color: v > 0 ? C.teal : v < 0 ? C.red : C.textMuted, width: 62, textAlign: "right" }}>{(v >= 0 ? "+" : "") + v.toFixed(2)} R</b>
             {ru > 0 && <b className="tnum" style={{ fontSize: 13.5, color: v > 0 ? C.teal : v < 0 ? C.red : C.textMuted, width: 96, textAlign: "right" }}>{fmt(v * ru)}</b>}</div>; })}
-        <div style={{ display: "flex", gap: 10, paddingTop: 9, borderTop: `1px solid ${C.border}`, fontSize: 13 }}><span style={{ width: 78, fontWeight: 700 }}>Ton trade</span><span style={{ flex: 1, color: C.textMuted }}>réel</span><b className="tnum" style={{ width: 62, textAlign: "right" }}>{(real >= 0 ? "+" : "") + real.toFixed(2)} R</b>{ru > 0 && <b className="tnum" style={{ width: 96, textAlign: "right" }}>{fmt(Number(t.resultUsd) || real * ru)}</b>}</div>
+        <div style={{ display: "flex", gap: 10, paddingTop: 9, borderTop: `1px solid ${C.border}`, fontSize: 13 }}>{(() => { const e = Number(t.entryPrice), s0 = Number(t.stopLoss), tp = Number(t.takeProfit); const plan = e && s0 && tp && Math.abs(e - s0) > 0 ? Math.abs(tp - e) / Math.abs(e - s0) : null; return <><span style={{ width: 78, fontWeight: 800 }}>{plan ? (Math.round(plan * 100) / 100).toString().replace(".", ",") + " R" : "Ton trade"}</span><span style={{ flex: 1, fontWeight: 650, color: real > 0.1 ? C.teal : real < -0.1 ? C.red : C.textSecondary }}><><i style={{ display: "inline-block", width: 8, height: 8, borderRadius: 9, background: real > 0.1 ? C.teal : real < -0.1 ? C.red : C.textMuted, marginRight: 8 }} />Ton trade</></span></>; })()}<b className="tnum" style={{ width: 62, textAlign: "right" }}>{(real >= 0 ? "+" : "") + real.toFixed(2)} R</b>{ru > 0 && <b className="tnum" style={{ width: 96, textAlign: "right" }}>{fmt(Number(t.resultUsd) || real * ru)}</b>}</div>
       </div>; }
 /* trades simulés : même entrée, autre SL / TP, avec la raison ; on peut choisir le meilleur */
 function BtSimTable({ t, box, best, onBest }) { const S = (t.rules || {}).sims || []; if (!S.length) return null; const real = Number(t.resultR) || 0;
   const fmt = (v) => (v >= 0 ? "+" : "-") + "$" + Math.abs(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const rows = [{ k: "real", why: "Ton trade (réel)", r: real, usd: Number(t.resultUsd) || 0 }, ...S.map((x, i) => ({ k: "s" + i, why: x.why, r: x.r, usd: x.usd, sl: x.sl, tp: x.tp, reason: x.reason }))];
   const top = rows.reduce((a, b) => (b.r > a.r ? b : a), rows[0]);
-  return <div style={box}><div style={{ fontSize: 15, fontWeight: 800, marginBottom: 4 }}>Trades simulés</div><div style={{ fontSize: 12.5, color: C.textMuted, marginBottom: 8 }}>Même entrée, autre SL / TP · ne comptent pas dans les stats{onBest ? " · touche ★ pour choisir le meilleur" : ""}</div>
+  return <div style={box}><div style={{ fontSize: 16, fontWeight: 800, marginBottom: 12, display: "flex", alignItems: "center", gap: 10 }}><PIcon k="star" size={30} />Trades simulés</div>
     {rows.map((x) => { const on = best === x.k; return <div key={x.k} style={{ display: "flex", alignItems: "center", gap: 10, padding: "9px 0", borderTop: `1px solid ${C.border}` }}>
       {onBest ? <button onClick={() => onBest(on ? null : x.k)} title="Le meilleur choix" style={{ border: "none", background: "transparent", cursor: "pointer", fontSize: 16, color: on ? "#f5b400" : C.textMuted, padding: 0, width: 20 }}>{on ? "★" : "☆"}</button> : <span style={{ width: 20, color: "#f5b400" }}>{on ? "★" : ""}</span>}
       <span style={{ flex: 1, minWidth: 0 }}><span style={{ fontSize: 13.5, fontWeight: 700 }}>{x.why}</span>{x.sl != null && <span style={{ display: "block", fontSize: 11.5, color: C.textMuted }}>SL {x.sl} · TP {x.tp} · {x.reason}</span>}</span>
@@ -3812,18 +3818,49 @@ function BtReview({ trade, trades, onPatch }) {
 }
 
 /* fiche d'un trade backtest par-dessus le replay : même page que Trades + revue */
+/* page dédiée : analyser un trade backtest */
+function BtAnalysePage({ t, trades, onPatch, onClose }) {
+  const r0 = (t.rules || {}).review || {}; const [r, setR] = useState(() => ({ mistakes: [], good: [], ...r0 })); const T = useRef(null);
+  const commit = (n) => { setR(n); clearTimeout(T.current); T.current = setTimeout(() => { onPatch({ rules: { ...(t.rules || {}), review: { ...n, at: Date.now() } } }); window.dispatchEvent(new Event("tjp-bt-reviewed")); }, 400); };
+  const good = r.good || [], bad = r.mistakes || []; const ins = btInsights(t);
+  const rr = Number(t.resultR) || 0, usd = Number(t.resultUsd) || 0; const win = rr > 0.1, loss = rr < -0.1; const col = win ? C.teal : loss ? C.red : C.textSecondary;
+  const d = new Date(t.entryTime); const ds = isNaN(d) ? "" : d.toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "short", year: "numeric" }) + " · " + d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+  const box = { background: C.card, border: `1px solid ${C.border}`, borderRadius: 16, padding: 18, marginBottom: 14 };
+  const H = ({ k, children }) => <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 12 }}><PIcon k={k} size={30} /><span style={{ fontSize: 16, fontWeight: 800, letterSpacing: -0.2 }}>{children}</span></div>;
+  const img = t.screenshotAfter || t.screenshotBefore; const dir = t.direction === "short" ? "Short" : "Long";
+  const cell = (l, v, c) => <div style={{ padding: "12px 14px", borderRadius: 12, background: C.bg, border: `1px solid ${C.border}` }}><div style={{ fontSize: 11.5, color: C.textMuted, fontWeight: 700, textTransform: "uppercase", letterSpacing: 0.4 }}>{l}</div><div className="tnum" style={{ fontSize: 16, fontWeight: 750, marginTop: 3, color: c || C.text }}>{v ?? "—"}</div></div>;
+  return <div style={{ maxWidth: 1240, margin: "0 auto", padding: "18px 16px 80px" }}>
+    <div style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap", marginBottom: 16 }}>
+      <PairLogo pair={t.pair} size={34} />
+      <div style={{ flex: 1, minWidth: 200 }}><div style={{ fontSize: 26, fontWeight: 850, letterSpacing: -0.6 }}>{t.pair} <span style={{ fontSize: 15, fontWeight: 800, color: dir === "Long" ? C.teal : C.red, marginLeft: 4 }}>{dir}</span></div><div style={{ fontSize: 13, color: C.textMuted, marginTop: 2 }}>{ds}</div></div>
+      <div style={{ textAlign: "right" }}><div className="tnum" style={{ fontSize: 30, fontWeight: 850, color: col, letterSpacing: -0.8 }}>{fmtUsdSigned(usd)}</div><div className="tnum" style={{ fontSize: 14, fontWeight: 800, color: col }}>{fmtR(rr)}</div></div>
+    </div>
+    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 520px), 1fr))", gap: 16, alignItems: "start" }}>
+      <div style={{ minWidth: 0 }}>
+        <div style={{ ...box, padding: 0, overflow: "hidden" }}>{img ? <img src={img} alt="" style={{ width: "100%", display: "block", cursor: "zoom-in", background: "#fff" }} /> : <div style={{ height: 260, display: "grid", placeItems: "center", color: C.textMuted }}>Pas de photo</div>}</div>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 8, marginBottom: 14 }}>{cell("Entrée", t.entryPrice)}{cell("SL", t.stopLoss, C.red)}{cell("TP", t.takeProfit, C.teal)}{cell("Sortie", t.exitPrice)}</div>
+        <BtAltTable t={t} box={box} />
+        <BtSimTable t={t} box={box} best={r.bestSim} onBest={(k) => commit({ ...r, bestSim: k })} />
+      </div>
+      <div style={{ minWidth: 0 }}>
+        {ins.length > 0 && <div style={box}><H k="flask">Analyse</H>
+          {ins.map((x) => { const acc = (x.good && good.includes(x.good)) || (x.bad && bad.includes(x.bad)); const tag = x.good || x.bad;
+            return <div key={x.k} style={{ display: "flex", gap: 12, alignItems: "center", padding: "10px 0", borderTop: `1px solid ${C.border}` }}><PIcon k={x.pi} size={28} /><span style={{ flex: 1, fontSize: 14, fontWeight: 600, lineHeight: 1.4 }}>{x.txt}</span>
+              {tag && <button onClick={() => x.good ? commit({ ...r, good: acc ? good.filter((y) => y !== tag) : [...good, tag] }) : commit({ ...r, mistakes: acc ? bad.filter((y) => y !== tag) : [...bad, tag] })} title={tag} style={{ width: 30, height: 30, borderRadius: 9, border: `1px solid ${acc ? (x.good ? C.teal : C.red) : C.border}`, background: acc ? (x.good ? C.teal : C.red) + "22" : "transparent", color: acc ? (x.good ? C.teal : C.red) : C.textMuted, cursor: "pointer", fontSize: 15, fontWeight: 800 }}>{acc ? "✓" : "+"}</button>}</div>; })}</div>}
+        <div style={box}><H k="check">Ce qui a marché</H><SmartTags list={good} col={C.teal} onChange={(L) => commit({ ...r, good: L })} placeholder="prise du London high, BISI H4…" /></div>
+        <div style={box}><H k="shield">Ce qui n'a pas marché</H><SmartTags list={bad} col={C.red} onChange={(L) => commit({ ...r, mistakes: L })} placeholder="entrée trop tôt, SL trop serré…" /></div>
+      </div>
+    </div>
+  </div>; }
 function BtTradeOverlay({ id, trades, onClose, onPatch, renderDetail, appSettings }) {
   const t = trades.find((x) => x.id === id); const [edit, setEdit] = useState(false);
-  useEffect(() => { const h = () => setEdit(true); window.addEventListener("tjp-bt-edit", h); return () => window.removeEventListener("tjp-bt-edit", h); }, []); useEffect(() => { const h = (e) => e.key === "Escape" && onClose(); window.addEventListener("keydown", h); return () => window.removeEventListener("keydown", h); }, [onClose]);
+  useEffect(() => { const h = () => setEdit(true); window.addEventListener("tjp-bt-edit", h); return () => window.removeEventListener("tjp-bt-edit", h); }, []); useEffect(() => { const h = (e) => e.key === "Escape" && !window.__tjpZoom && onClose(); window.addEventListener("keydown", h); return () => window.removeEventListener("keydown", h); }, [onClose]);
   if (!t) return null;
   return <div style={{ position: "fixed", inset: 0, zIndex: 10050, background: C.bg, overflow: "auto", WebkitOverflowScrolling: "touch" }}>
     <div style={{ position: "sticky", top: 0, zIndex: 2, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, padding: "10px 16px", background: C.bg, borderBottom: `1px solid ${C.border}` }}>
       <span style={{ display: "flex", gap: 8 }}><button onClick={onClose} style={{ ...btn.ghost }}>← Retour au replay</button>
-        {!(t.rules || {}).retry && <button onClick={() => { onClose(); window.dispatchEvent(new CustomEvent("tjp-bt-rewind", { detail: { id: t.id } })); }} style={{ ...btn.primary || btn.ghost }}>Rejouer ce trade</button>}</span><span style={{ fontSize: 13, color: C.textMuted }}>Les changements comptent tout de suite dans les stats du backtest</span></div>
-    <div style={{ maxWidth: 1100, margin: "0 auto", padding: 16, display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))", gap: 16, alignItems: "start" }}>
-      <div style={{ minWidth: 0 }}>{renderDetail ? renderDetail(t, onClose) : null}</div>
-      <div style={{ minWidth: 0, position: "sticky", top: 64 }}><BtReview key={t.id} trade={t} trades={trades} onPatch={(d) => onPatch(t.id, d)} /></div>
-    </div>
+        {!(t.rules || {}).retry && <button onClick={() => { onClose(); window.dispatchEvent(new CustomEvent("tjp-bt-rewind", { detail: { id: t.id } })); }} style={{ ...btn.primary || btn.ghost }}>Rejouer ce trade</button>}</span></div>
+    <BtAnalysePage key={t.id} t={t} trades={trades} onPatch={(d) => onPatch(t.id, d)} onClose={onClose} />
     {edit && <div style={{ position: "relative", zIndex: 5 }}><QuickTradeModal key={t.id} trade={t} appSettings={appSettings} onClose={() => setEdit(false)} onPatch={(id, data) => onPatch(id, data)} onOpenFull={() => setEdit(false)} /></div>}
   </div>;
 }
@@ -11037,7 +11074,7 @@ function PhotoZoom() {
     };
     document.addEventListener("click", h, true); return () => document.removeEventListener("click", h, true);
   }, []);
-  useEffect(() => { if (!src) return; const k = (e) => { if (e.key === "Escape") setSrc(null); }; window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k); }, [src]);
+  useEffect(() => { if (!src) return; window.__tjpZoom = true; const k = (e) => { if (e.key === "Escape") { e.stopImmediatePropagation(); setSrc(null); } }; window.addEventListener("keydown", k, true); return () => { window.removeEventListener("keydown", k, true); setTimeout(() => { window.__tjpZoom = false; }, 50); }; }, [src]); /* Échap ferme la photo seulement, pas la page derrière */
   if (!src) return null;
   return (
     <div data-nozoom onClick={() => setSrc(null)} style={{ position: "fixed", inset: 0, zIndex: 20000, /* au-dessus de la fiche du backtest et du plein écran */ background: "rgba(0,0,0,.92)", display: "flex", alignItems: "center", justifyContent: "center", overflow: "auto", cursor: "zoom-out" }}>
@@ -12221,70 +12258,58 @@ function BacktestView({ trades, onSave, onDelete, showToast, pairs, appSettings 
     </div>);
   const Head = () => <div style={{ display: "grid", gridTemplateColumns: "1fr 44px 52px 70px", gap: 8, fontSize: 11.5, color: C.textMuted, fontWeight: 600 }}><span /><span style={{ textAlign: "center" }}>N</span><span style={{ textAlign: "center" }}>WR</span><span style={{ textAlign: "right" }}>Total</span></div>;
 
+  /* ---------- refonte : filtres compacts, résumé en tuiles, onglets ---------- */
+  const [view, setView] = useState(() => { try { return localStorage.getItem("bt_view") || "over"; } catch (e) { return "over"; } });
+  const setV = (v) => { setView(v); try { localStorage.setItem("bt_view", v); } catch (e) {} };
+  const dd = (() => { let pk = 0, m = 0; curve.forEach((x) => { pk = Math.max(pk, x.r); m = Math.min(m, x.r - pk); }); return m; })();
+  const streak = (() => { let w = 0, l = 0, cw = 0, cl = 0; [...filtered].sort((a, b) => String(a.entryTime).localeCompare(String(b.entryTime))).forEach((t) => { const r = Number(t.resultR) || 0; if (r > 0.1) { cw++; cl = 0; } else if (r < -0.1) { cl++; cw = 0; } w = Math.max(w, cw); l = Math.max(l, cl); }); return [w, l]; })();
+  const sel = { height: 38, padding: "0 30px 0 12px", borderRadius: 10, border: `1px solid ${C.border}`, background: C.card, color: C.text, fontSize: 13.5, fontWeight: 600, fontFamily: "inherit", cursor: "pointer" };
+  const tile = (l, v, col, sub) => <div key={l} style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 14, padding: "14px 16px", minWidth: 0 }}><div style={{ fontSize: 12, color: C.textMuted, fontWeight: 600 }}>{l}</div><div className="tnum" style={{ fontSize: 24, fontWeight: 800, letterSpacing: -0.6, marginTop: 4, color: col || C.text }}>{v}</div>{sub && <div style={{ fontSize: 12, color: C.textMuted, marginTop: 2 }}>{sub}</div>}</div>;
+  const yrs = BT_YEARS.filter((y) => bt.some((t) => String(t.entryTime).slice(0, 4) === String(y)));
+  const TABS = [["over", "Vue d'ensemble"], ["setups", "Setups & stratégies"], ["trades", "Trades"], ["detail", "Stats détaillées"]];
   return (
-    <div style={{ maxWidth: 760, margin: "0 auto", padding: "8px 0 120px" }}>
-      <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", marginBottom: 12 }}>
-        <h1 style={{ fontSize: 24, fontWeight: 700, margin: 0, letterSpacing: -0.5 }}>Backtesting</h1>
-        <span style={{ fontSize: 13, color: C.textMuted }}>Trades enregistrés depuis le replay · {bt.length}</span>
-      </div>
-
+    <div style={{ maxWidth: 1180, margin: "0 auto", padding: "8px 0 120px" }}>
       {editId && (() => { const t = bt.find((x) => x.id === editId); return t ? <QuickTradeModal key={t.id} trade={t} appSettings={appSettings} onClose={() => setEditId(null)} onPatch={(id, data) => onSave({ ...t, ...data, accountId: BT_ACC, rules: { ...(data.rules || t.rules || {}), backtest: true } })} /> : null; })()}
       {btTab === "saisie" && <>
-      {/* ── Filtres ── */}
-      {btSess.length > 0 && <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 8 }}>
-        <button onClick={() => setSessF("all")} style={chip(sessF === "all")}>Toutes les sessions</button>
-        {btSess.map((x) => <button key={x} onClick={() => setSessF(x)} style={chip(sessF === x)}>{x}</button>)}
-      </div>}
-      <div style={{ display: "flex", gap: 6, overflowX: "auto", paddingBottom: 6, marginBottom: 6 }}>
-        <button onClick={() => setYearF("all")} style={chip(yearF === "all")}>Tout</button>
-        {BT_YEARS.filter((y) => yearF === y || bt.some((t) => String(t.entryTime).slice(0, 4) === String(y))).map((y) => <button key={y} onClick={() => setYearF(y)} style={{ ...chip(yearF === y), flexShrink: 0 }}>{y} <span style={{ opacity: 0.6 }}>({bt.filter((t) => String(t.entryTime).slice(0, 4) === String(y)).length})</span></button>)}
+      {/* en-tête + filtres sur une ligne */}
+      <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 14 }}>
+        <h1 style={{ fontSize: 26, fontWeight: 800, margin: 0, letterSpacing: -0.6, flex: "1 1 auto" }}>Backtesting <span style={{ fontSize: 14, fontWeight: 600, color: C.textMuted }}>{filtered.length} trades</span></h1>
+        <select value={yearF} onChange={(e) => setYearF(e.target.value === "all" ? "all" : Number(e.target.value))} style={sel}><option value="all">Toutes les années</option>{yrs.map((y) => <option key={y} value={y}>{y}</option>)}</select>
+        <select value={pairF} onChange={(e) => setPairF(e.target.value)} style={sel}><option value="all">Toutes les paires</option>{[...new Set(bt.map((t) => t.pair))].map((x) => <option key={x} value={x}>{PAIR_LABEL[x] || x}</option>)}</select>
+        {btSess.length > 0 && <select value={sessF} onChange={(e) => setSessF(e.target.value)} style={sel}><option value="all">Toutes les sessions</option>{btSess.map((x) => <option key={x} value={x}>{x}</option>)}</select>}
       </div>
-      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 12 }}>
-        <button onClick={() => setPairF("all")} style={chip(pairF === "all")}>Toutes paires</button>
-        {[...new Set(bt.map((t) => t.pair))].map((p) => <button key={p} onClick={() => setPairF(p)} style={chip(pairF === p)}>{PAIR_LABEL[p] || p}</button>)}
+      <div style={{ display: "flex", gap: 4, padding: 4, borderRadius: 12, background: C.card, border: `1px solid ${C.border}`, marginBottom: 16, overflowX: "auto" }}>
+        {TABS.map(([k, l]) => <button key={k} onClick={() => setV(k)} style={{ flex: "1 0 auto", border: "none", borderRadius: 9, padding: "9px 14px", fontSize: 13.5, fontWeight: 700, cursor: "pointer", fontFamily: "inherit", background: view === k ? C.purpleDim : "transparent", color: view === k ? C.purpleBright : C.textSecondary, whiteSpace: "nowrap" }}>{l}</button>)}
       </div>
 
-      <BtSetupFilter conds={conds} setConds={setConds} bt={bt} n={filtered.length} chip={chip} card={card} mtF={mtF} setMtF={setMtF} />
-      <BtReviewStats list={filtered} card={card} mtF={mtF} setMtF={setMtF} />
-      <BtPotential pot={pot.filter((t) => (yearF === "all" || String(t.entryTime).slice(0, 4) === String(yearF)) && (pairF === "all" || t.pair === pairF) && (sessF === "all" || (t.rules || {}).session === sessF) && btMatchAll(t, conds))} taken={filtered.length} card={card} />
-      <BtAltCard list={filtered} card={card} />
-      <BtCheckCard list={filtered} card={card} />
-      <QualityCard trades={filtered} />
-      {/* ── Résumé ── */}
-      <div style={card}>
-        <div style={{ fontSize: 13, color: C.textMuted, fontWeight: 600 }}>Résultat {yearF === "all" ? "2010 → " + new Date().getFullYear() : yearF}{pairF !== "all" ? " · " + pairF : ""}</div>
-        <div className="tnum" style={{ fontSize: 40, fontWeight: 800, letterSpacing: -1.2, color: A.R >= 0 ? C.teal : C.red }}>{fmtR(A.R)}</div>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 10, marginTop: 10 }}>
-          {[["Trades", A.n], ["Réussite", A.n ? Math.round(A.wr) + "%" : "—"], ["Moyenne", A.n ? fmtR(A.avg) : "—"], ["Profit factor", A.pf === Infinity ? "∞" : A.pf ? A.pf.toFixed(2) : "—"], ["Drawdown max", A.n ? fmtR(A.dd) : "—"], ["Gagnés / perdus", A.w + " / " + A.l]].map(([l, v]) => (
-            <div key={l}><div style={{ fontSize: 11.5, color: C.textMuted, fontWeight: 600 }}>{l}</div><div className="tnum" style={{ fontSize: 17, fontWeight: 700, marginTop: 2 }}>{v}</div></div>))}
+      {view === "over" && <>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 10, marginBottom: 12 }}>
+          {tile("Résultat", A.n ? fmtR(A.R) : "—", A.R >= 0 ? C.teal : C.red, A.n + " trades")}
+          {tile("Réussite", A.n ? Math.round(A.wr) + " %" : "—", A.wr >= 50 ? C.teal : C.red, A.n ? A.w + " gagnés · " + A.l + " perdus" : "")}
+          {tile("R moyen", A.n ? fmtR(A.avg) : "—", A.avg >= 0 ? C.teal : C.red)}
+          {tile("Profit factor", A.pf === Infinity ? "∞" : A.pf ? A.pf.toFixed(2) : "—", A.pf >= 1 ? C.teal : C.red)}
+          {tile("Drawdown max", curve.length ? dd.toFixed(2) + "R" : "—", C.red)}
+          {tile("Séries", streak[0] + "W / " + streak[1] + "L", null, "plus longues")}
         </div>
-        {curve.length > 1 && <div style={{ height: 160, marginTop: 14 }}>
-          <ResponsiveContainer width="100%" height="100%">
-            <AreaChart data={curve} margin={{ top: 5, right: 4, left: -18, bottom: 0 }}>
-              <defs><linearGradient id="btg" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor={A.R >= 0 ? C.teal : C.red} stopOpacity={0.35} /><stop offset="100%" stopColor={A.R >= 0 ? C.teal : C.red} stopOpacity={0} /></linearGradient></defs>
-              <CartesianGrid stroke={C.border} strokeDasharray="3 3" vertical={false} />
-              <XAxis dataKey="i" hide /><YAxis tick={{ fill: C.textMuted, fontSize: 11 }} tickFormatter={(v) => v + "R"} />
-              <Tooltip contentStyle={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 10 }} formatter={(v) => [v + "R", "Cumul"]} labelFormatter={(i) => curve[i - 1] ? curve[i - 1].d : ""} />
-              <Area type="monotone" dataKey="r" stroke={A.R >= 0 ? C.teal : C.red} strokeWidth={2} fill="url(#btg)" />
-            </AreaChart>
-          </ResponsiveContainer>
-        </div>}
-      </div>
+        <div style={{ ...card, padding: 18 }}>
+          <div style={{ fontSize: 15, fontWeight: 800, marginBottom: 10 }}>Courbe en R</div>
+          {curve.length > 1 ? <div style={{ height: 240 }}><ResponsiveContainer width="100%" height="100%"><AreaChart data={curve} margin={{ top: 5, right: 4, left: -14, bottom: 0 }}>
+            <defs><linearGradient id="btg2" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor={A.R >= 0 ? C.teal : C.red} stopOpacity={0.35} /><stop offset="100%" stopColor={A.R >= 0 ? C.teal : C.red} stopOpacity={0} /></linearGradient></defs>
+            <CartesianGrid stroke={C.border} strokeDasharray="3 3" vertical={false} /><XAxis dataKey="i" hide /><YAxis tick={{ fill: C.textMuted, fontSize: 11 }} tickFormatter={(v) => v + "R"} />
+            <Tooltip contentStyle={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 10 }} formatter={(v) => [v + "R", "Cumul"]} labelFormatter={(i) => "Trade " + i} />
+            <Area type="monotone" dataKey="r" stroke={A.R >= 0 ? C.teal : C.red} strokeWidth={2} fill="url(#btg2)" /></AreaChart></ResponsiveContainer></div> : <div style={{ color: C.textMuted, fontSize: 13.5 }}>Pas encore assez de trades.</div>}
+        </div>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 420px), 1fr))", gap: 12, alignItems: "start" }}>
+          <div><BtReviewStats list={filtered} card={card} mtF={mtF} setMtF={setMtF} /><BtAltCard list={filtered} card={card} /></div>
+          <div>
+            <div style={card}><div style={{ fontSize: 15, fontWeight: 800, marginBottom: 8 }}>Par année</div><Head />{byYear.filter((r) => r.n).map((r) => <Row key={r.y} k={String(r.y)} r={r} onClick={() => setYearF(yearF === r.y ? "all" : r.y)} />)}</div>
+            <BtPotential pot={pot.filter((t) => (yearF === "all" || String(t.entryTime).slice(0, 4) === String(yearF)) && (pairF === "all" || t.pair === pairF) && (sessF === "all" || (t.rules || {}).session === sessF) && btMatchAll(t, conds))} taken={filtered.length} card={card} />
+          </div>
+        </div>
+      </>}
 
-      {/* ── Statistiques complètes (même page que Statistiques, pour l'année choisie) ── */}
-      <div style={{ ...card, padding: 12 }}>
-        <div style={{ fontSize: 16, fontWeight: 700, marginBottom: 4 }}>Statistiques complètes · {yearF === "all" ? "toutes les années" : yearF}{sessF !== "all" ? " · " + sessF : ""}</div>
-        <div style={{ fontSize: 12.5, color: C.textMuted, marginBottom: 8 }}>Choisis une année en haut pour voir ses statistiques.</div>
-        {filtered.length ? <SimpleStats trades={filtered} /> : <div style={{ color: C.textMuted, fontSize: 13.5 }}>Pas encore de trades pour ce filtre.</div>}
-      </div>
-
-      {/* ── Par année ── */}
-      <div style={card}>
-        <div style={{ fontSize: 16, fontWeight: 700, marginBottom: 8 }}>Par année</div>
-        <Head />
-        {byYear.filter((r) => r.n).map((r) => <Row key={r.y} k={String(r.y)} r={r} onClick={() => setYearF(yearF === r.y ? "all" : r.y)} />)}
-      </div>
-
+      {view === "setups" && <>
+      <BtSetupFilter conds={conds} setConds={setConds} bt={bt} n={filtered.length} chip={chip} card={card} mtF={mtF} setMtF={setMtF} />
       {filtered.length > 0 && <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: 12 }}>
         {[["Par stratégie", (t) => { const r = t.rules || {}; return r.strat ? r.strat + (r.stratOk ? " · respectée" : " · hors règles") : null; }], ["Par combinaison de setup", (t) => { const pd = [...new Set(btPdOf(t).map((x) => x.pd + (x.tf ? " " + x.tf : "")))].sort(); return pd.length > 1 ? pd.join(" + ") : null; }], ["Par target", (t) => btTgOf(t)], ["Par paire", (t) => t.pair], ["Par sens", (t) => t.direction === "long" ? "Long" : "Short"], ["Par PD array", (t) => { const l = btPdOf(t).map((x) => x.pd); if (l.some((x) => BT_FAM.FVG.includes(x))) l.push("FVG (BISI + SIBI)"); return l.length ? l : "Sans setup"; }], ["Par PD array et timeframe", (t) => { const l = btPdOf(t).filter((x) => x.tf).map((x) => x.pd + " " + x.tf); return l.length ? l : null; }], ["Par timeframe d'entrée", (t) => { const l = btPdOf(t).map((x) => x.tf).filter(Boolean); return l.length ? l : null; }], ["Par jour", (t) => WD[new Date(t.entryTime).getUTCDay()]], ["Par mois", (t) => ["Janv", "Févr", "Mars", "Avr", "Mai", "Juin", "Juil", "Août", "Sept", "Oct", "Nov", "Déc"][+String(t.entryTime).slice(5, 7) - 1]]].map(([title, fn]) => {
           const rows = groupRows(fn); if (rows.length < (/combinaison|target|stratégie/.test(title) ? 1 : 2)) return null; const big = !!moreG[title];
@@ -12292,15 +12317,16 @@ function BacktestView({ trades, onSave, onDelete, showToast, pairs, appSettings 
             {rows.length > 6 && <button onClick={() => setMoreG((o) => ({ ...o, [title]: !o[title] }))} style={{ ...btn.ghost, width: "100%", justifyContent: "center", marginTop: 8 }}>{big ? "Voir moins" : "Voir plus (" + rows.length + ")"}</button>}</div>;
         })}
       </div>}
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 420px), 1fr))", gap: 12, marginTop: 12, alignItems: "start" }}><BtCheckCard list={filtered} card={card} /><QualityCard trades={filtered} /></div>
+        <ConfluenceStats trades={filtered} />
+      </>}
 
-      {/* ── Liste ── */}
-      <div style={{ ...card, marginTop: 12 }}>
-        <div style={{ fontSize: 16, fontWeight: 700, marginBottom: 4 }}>Trades</div>
+      {view === "trades" && (filtered.length ? <>
+        <div style={CASE_GRID}>{(showAll ? filtered : filtered.slice(0, 48)).map((t) => <TradeCaseCard key={t.id} t={t} onOpen={(id) => window.dispatchEvent(new CustomEvent("tjp-bt-open", { detail: { id } }))} />)}</div>
+        {filtered.length > 48 && <button onClick={() => setShowAll((v) => !v)} style={{ ...btn.ghost, width: "100%", justifyContent: "center", marginTop: 12 }}>{showAll ? "Réduire" : "Voir les " + filtered.length + " trades"}</button>}
+      </> : <div style={{ ...card, color: C.textMuted }}>Aucun trade pour ce filtre. Prends des trades dans l'onglet Graphique.</div>)}
 
-        {filtered.length === 0 && <div style={{ color: C.textMuted, fontSize: 13.5, padding: "12px 0" }}>Aucun trade pour l'instant. Prends des trades dans l'onglet Graphique : chaque trade fermé arrive ici avec sa vraie date.</div>}
-        {filtered.length > 0 && <DayGroups list={showAll ? filtered : filtered.slice(0, 30)} onOpen={(id) => window.dispatchEvent(new CustomEvent("tjp-bt-open", { detail: { id } }))} />}
-        {filtered.length > 30 && <button onClick={() => setShowAll((v) => !v)} style={{ ...btn.ghost, width: "100%", justifyContent: "center", marginTop: 8 }}>{showAll ? "Réduire" : "Voir les " + filtered.length + " trades"}</button>}
-      </div>
+      {view === "detail" && (filtered.length ? <SimpleStats trades={filtered} /> : <div style={{ ...card, color: C.textMuted }}>Pas encore de trades pour ce filtre.</div>)}
       </>}
     </div>
   );
