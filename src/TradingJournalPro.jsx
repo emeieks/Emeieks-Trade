@@ -1863,6 +1863,12 @@ function BacktestLab0({ onSave, onDelete, appTrades = [], getApp }) {
   }
   function closeTrade(tr, px, why, t) {
     tr.status = "closed"; tr.exit = px; tr.closeT = t ?? R.rows[R.ci][0]; tr.reason = why;
+    /* analyse automatique : jusqu'où le prix est revenu contre toi (meilleure entrée possible) et jusqu'où il est allé pour toi */
+    try { const s0 = tr.sl0 ?? tr.sl, risk = Math.abs(tr.entry - s0); if (risk > 0 && !tr.bot) { let lo = Infinity, hi = -Infinity; const a = tvBsRows(R.rows, tr.openT), b = Math.min(R.ci, tvBsRows(R.rows, tr.closeT));
+        for (let i = a; i <= b; i++) { const r = R.rows[i]; if (r[0] < tr.openT) continue; lo = Math.min(lo, r[3]); hi = Math.max(hi, r[2]); }
+        if (isFinite(lo)) { const adv = tr.side > 0 ? lo : hi, fav = tr.side > 0 ? hi : lo; const maeR = ((tr.entry - adv) * tr.side) / risk, mfeR = ((fav - tr.entry) * tr.side) / risk;
+          const zone = [...(tr.drawSnap || []), ...(R.draws || [])].find((d) => d && d.type === "rect" && d.kind && d.pts && d.pts.length > 1 && adv <= Math.max(d.pts[0].p, d.pts[1].p) && adv >= Math.min(d.pts[0].p, d.pts[1].p));
+          tr.post = { maeR: +maeR.toFixed(2), mfeR: +mfeR.toFixed(2), adv: +adv.toFixed(5), zone: zone ? zone.kind + (zone.tf ? " " + zone.tf : "") : null }; } } } catch (e) {}
     tr.pips = ((px - tr.entry) * tr.side) / TV_PIP; tr.pnl = tr.pips * TV_PIPVAL * tr.lots; tr.r = tr.risk ? tr.pnl / tr.risk : 0;
     R.unseenAdd = (R.unseenAdd || 0) + 1;
     if (!tr.bot) { const be = tvIsBE(tr), w = !be && tr.pnl > 0; const xp = 10 + (tr.sl0 || tr.sl ? 5 : 0) + ((R.cfg.risk || 1) <= 1 ? 5 : 0) + (tr.r >= 2 ? 20 : w ? 10 : 0);
@@ -2142,7 +2148,7 @@ function BacktestLab0({ onSave, onDelete, appTrades = [], getApp }) {
       entryPrice: +tr.entry.toFixed(5), stopLoss: tr.slOff ? null : +(tr.sl0 ?? tr.sl).toFixed(5), takeProfit: tr.tpOff ? null : +tr.tp.toFixed(5), exitPrice: +tr.exit.toFixed(5),
       resultR: tvIsBE(tr) ? 0 : +tr.r.toFixed(2), resultUsd: +tr.pnl.toFixed(2), status: tr.potential ? "potential" : tvIsBE(tr) ? "breakeven" : "closed",
       tags: [...new Set([...pd.map((x) => x.pd), ...((tr.form || {}).concepts || []), ...((tr.form || {}).targets || []).map((x) => "Target " + x)])].filter(Boolean), notes: (tr.form || {}).note || null,
-      rules: { backtest: true, replay: true, utc: true, ...(tr.retryOf ? { retry: true, retryOf: tr.retryOf } : {}), ...(tr.potential ? { potential: true } : {}), ...((curSess() || {}).strat ? { strat: curSess().strat.txt, stratOk: tvStratCheck(curSess().strat.conds, (tr.pd || []).map((x) => ({ pd: x.pd, tf: x.tf }))).every((x) => x.ok) } : {}), savedAt: tr.savedAt || (tr.savedAt = Date.now()), session: title, tradeNo: dispNo(tr), rr: +(Math.abs(tr.tp - tr.entry) / Math.abs(tr.entry - (tr.sl0 ?? tr.sl))).toFixed(2), exitReason: tr.reason, check: tr.chk || null, form: tr.form ? { trend: tr.form.trend, weekly: tr.form.weekly, dir: tr.form.dir } : null, targets: (tr.form || {}).targets || [], pdArrays: pd, tfSetups, draws: tr.drawSnap || [], alt: tr.alt || (tr.alt = altOf(tr)) },
+      rules: { backtest: true, replay: true, utc: true, ...(tr.retryOf ? { retry: true, retryOf: tr.retryOf } : {}), ...(tr.potential ? { potential: true } : {}), ...((curSess() || {}).strat ? { strat: curSess().strat.txt, stratOk: tvStratCheck(curSess().strat.conds, (tr.pd || []).map((x) => ({ pd: x.pd, tf: x.tf }))).every((x) => x.ok) } : {}), savedAt: tr.savedAt || (tr.savedAt = Date.now()), session: title, tradeNo: dispNo(tr), rr: +(Math.abs(tr.tp - tr.entry) / Math.abs(tr.entry - (tr.sl0 ?? tr.sl))).toFixed(2), exitReason: tr.reason, check: tr.chk || null, form: tr.form ? { trend: tr.form.trend, weekly: tr.form.weekly, dir: tr.form.dir } : null, targets: (tr.form || {}).targets || [], pdArrays: pd, tfSetups, draws: tr.drawSnap || [], post: tr.post || null, alt: tr.alt || (tr.alt = altOf(tr)) },
     };
     try { R.onSave(app); } catch (e) {}
   };
@@ -2370,7 +2376,7 @@ function BacktestLab0({ onSave, onDelete, appTrades = [], getApp }) {
         if (Math.abs(yt - ye) < 22) shift = ew; if (!tr.tpOff) tag(yt, `TP  ${money(usd(tr.tp))}`, tpc);
         R.trLabBottom = R.trLabBottom || {}; R.trLabBottom[tr.id] = Math.max(ys, yt) + 36;
         info(); continue; }
-      c.globalAlpha = closed && !(R.shotMode && R.selTr === tr) ? 0.5 : 1;
+      c.globalAlpha = closed ? (R.shotMode && R.selTr === tr ? 0.62 : 0.5) : 1; /* photo : trade visible mais discret, les bougies restent lisibles */
       /* pas de TP / pas de SL : pas de zone verte / rouge (sinon un grand rectangle part jusqu'en haut du graphique) */
       if (!tr.tpOff) { const PS = TV_POS[tr.side > 0 ? "long" : "short"]; const pend = tr.status === "pending"; /* ordre pas encore touché : couleurs grises, en position : couleurs pleines */ c.fillStyle = pend ? tvAlpha(PS.tp, PS.op / 200) : R.cfg.tpLive && tr.status === "open" ? tvAlpha("#089981", PS.op / 100 + 0.02) : tvAlpha(PS.tp, PS.op / 100); c.fillRect(x1, Math.min(ye, yt), x2 - x1, Math.abs(yt - ye)); }
       if (!tr.slOff) { c.fillStyle = tr.status === "pending" ? tvAlpha(TV_POS[tr.side > 0 ? "long" : "short"].sl, TV_POS[tr.side > 0 ? "long" : "short"].op / 200) : tvAlpha(TV_POS[tr.side > 0 ? "long" : "short"].sl, TV_POS[tr.side > 0 ? "long" : "short"].op / 100); c.fillRect(x1, Math.min(ye, ys), x2 - x1, Math.abs(ys - ye)); { c.save(); c.strokeStyle = tr.status === "pending" ? "rgba(0,0,0,0.45)" : "#000000"; c.lineWidth = 1; c.setLineDash(tr.status === "pending" ? [4, 3] : []); c.beginPath(); c.moveTo(x1, Math.round(ye) + 0.5); c.lineTo(x2, Math.round(ye) + 0.5); c.stroke(); c.restore(); } /* ligne d'entrée noire comme TradingView (pointillée tant que l'ordre n'est pas touché) */ } if (R.shotMode && R.selTr === tr) { /* photo : position bien visible (contours pleins, ligne d'entrée, TP / SL écrits) */
@@ -3599,6 +3605,36 @@ const btTagsLoad = () => { try { return JSON.parse(localStorage.getItem("tjp_bt_
 const btTagsSave = (l) => { try { localStorage.setItem("tjp_bt_tags", JSON.stringify(l)); } catch (e) {} };
 function btAllTags(trades) { const s = new Set([...BT_MISTAKE_RULES.map((x) => x[0]), ...btTagsLoad()]); (trades || []).forEach((t) => (((t.rules || {}).review || {}).mistakes || []).forEach((g) => s.add(g))); return [...s]; }
 
+/* ---------- analyse intelligente d'un trade backtest : ce que le site a repéré + ce qui a marché / pas marché / à corriger ---------- */
+const BT_GOOD = ["Biais respecté", "Entrée dans le PD array", "Patience (attendu le setup)", "Bonne killzone", "SL bien placé", "TP réaliste", "Bonne gestion du trade", "Stratégie respectée"];
+const BT_BAD = ["Entrée trop tôt", "Entrée trop tard", "SL trop serré", "TP trop ambitieux", "Contre-tendance", "Pas de confirmation", "Hors killzone", "Meilleure entrée au retest"];
+function btInsights(t) { const R0 = t.rules || {}, P = R0.post, r = Number(t.resultR) || 0, out = []; const pd = btPdOf(t).map((x) => x.pd + (x.tf ? " " + x.tf : ""));
+  if (pd.length) out.push({ k: "pd", ic: "🧩", txt: "Setup reconnu : " + pd.join(" + "), good: "Entrée dans le PD array" });
+  if (R0.strat) out.push({ k: "strat", ic: R0.stratOk ? "✅" : "⚠️", txt: R0.stratOk ? "Stratégie « " + R0.strat + " » respectée" : "Stratégie « " + R0.strat + " » incomplète sur ce trade", good: R0.stratOk ? "Stratégie respectée" : null, bad: R0.stratOk ? null : "Pas de confirmation" });
+  if (P) { const risk = Math.abs((t.entryPrice || 0) - (t.stopLoss || 0)) || 1;
+    if (P.maeR >= 0.3 && P.maeR < 1) out.push({ k: "retest", ic: "🎯", txt: `Après ton entrée, le prix est revenu à ${P.adv}${P.zone ? " (dans le " + P.zone + ")" : ""}, soit ${P.maeR.toFixed(2)} R contre toi. En entrant sur ce retest, le même SL donnait un trade bien meilleur${r > 0 ? ` (environ +${(r + P.maeR * (1 + r)).toFixed(1)} R au lieu de +${r.toFixed(1)} R)` : ""}.`, bad: "Meilleure entrée au retest" });
+    else if (P.maeR < 0.15 && r > 0) out.push({ k: "sniper", ic: "💎", txt: "Entrée précise : le prix n'est presque pas revenu contre toi (" + P.maeR.toFixed(2) + " R).", good: "Patience (attendu le setup)" });
+    if (r < 0 && P.mfeR >= 1) out.push({ k: "mfe", ic: "💡", txt: `Le trade était à +${P.mfeR.toFixed(2)} R avant de toucher le SL : un passage à BE ou un partiel à 1 R l'aurait sauvé.`, bad: "TP trop ambitieux" });
+    if (r < 0 && P.mfeR < 0.5) out.push({ k: "early", ic: "⏱️", txt: `Le prix n'est allé que +${Math.max(0, P.mfeR).toFixed(2)} R dans ton sens avant le SL : entrée sans confirmation ou trop tôt. Attends le MSS / le retest de la zone.`, bad: "Entrée trop tôt" });
+    if (r > 0 && P.mfeR > r + 1) out.push({ k: "more", ic: "📈", txt: `Le prix est allé jusqu'à +${P.mfeR.toFixed(2)} R : un TP plus loin était possible.` }); }
+  if (r < 0 && !P) out.push({ k: "loss", ic: "🔍", txt: "Trade perdant : regarde si l'entrée attendait une confirmation (MSS, sweep)." });
+  if (t.exitReason === "TP" || R0.exitReason === "TP") out.push({ k: "tp", ic: "✅", txt: "TP atteint comme prévu.", good: "TP réaliste" });
+  return out; }
+function BtAnalyse({ t, r, commit, toggle }) { const ins = btInsights(t); const good = r.good || [], bad = r.mistakes || [];
+  const chip = (on, col) => ({ border: `1px solid ${on ? col : C.border}`, background: on ? col + "22" : "transparent", color: on ? col : C.textSecondary, borderRadius: 999, padding: "6px 11px", fontSize: 12.5, fontWeight: 650, cursor: "pointer", fontFamily: "inherit" });
+  const tg = (m) => commit({ ...r, good: good.includes(m) ? good.filter((x) => x !== m) : [...good, m] });
+  const box = { background: C.card, border: `1px solid ${C.border}`, borderRadius: 12, padding: 14, marginBottom: 12 };
+  return <div id="bt-analyse">
+    <div style={{ ...box, borderColor: C.purple + "66" }}><div style={{ fontSize: 15, fontWeight: 800, marginBottom: 10 }}>Analyse du trade</div>
+      {ins.length ? ins.map((x) => { const acc = (x.good && good.includes(x.good)) || (x.bad && bad.includes(x.bad)); return <div key={x.k} style={{ display: "flex", gap: 10, alignItems: "flex-start", padding: "9px 0", borderTop: `1px solid ${C.border}` }}>
+        <span style={{ fontSize: 16 }}>{x.ic}</span><span style={{ flex: 1, fontSize: 13.5, lineHeight: 1.45 }}>{x.txt}</span>
+        {(x.good || x.bad) && <button onClick={() => (x.good ? tg(x.good) : toggle(x.bad))} style={chip(acc, x.good ? C.teal : C.red)}>{acc ? "✓ Noté" : "+ " + (x.good || x.bad)}</button>}</div>; }) : <div style={{ fontSize: 13, color: C.textMuted }}>Rien de particulier repéré.</div>}
+    </div>
+    <div style={box}><div style={{ fontSize: 13.5, fontWeight: 750, marginBottom: 8, color: C.teal }}>Ce qui a marché</div><div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>{BT_GOOD.map((m) => <button key={m} onClick={() => tg(m)} style={chip(good.includes(m), C.teal)}>{m}</button>)}</div>
+      <div style={{ fontSize: 13.5, fontWeight: 750, margin: "14px 0 8px", color: C.red }}>Ce qui n'a pas marché</div><div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>{BT_BAD.map((m) => <button key={m} onClick={() => toggle(m)} style={chip(bad.includes(m), C.red)}>{m}</button>)}</div>
+      <div style={{ fontSize: 13.5, fontWeight: 750, margin: "14px 0 8px" }}>À corriger la prochaine fois</div>
+      <textarea rows={2} value={r.fix || ""} onChange={(e) => commit({ ...r, fix: e.target.value })} placeholder="Ex. : attendre le retest du IFVG M15 avant d'entrer" style={{ width: "100%", boxSizing: "border-box", background: C.bg, color: C.text, border: `1px solid ${C.border}`, borderRadius: 8, padding: "9px 11px", fontFamily: "inherit", fontSize: 14, resize: "vertical" }} /></div>
+  </div>; }
 function BtReview({ trade, trades, onPatch }) {
   const r0 = (trade.rules || {}).review || {}; const [r, setR] = useState(() => ({ entry: null, setup: null, wait: "", ideal: "", mistakes: [], ...r0 }));
   const [newTag, setNewTag] = useState(""); const [addPd, setAddPd] = useState("BISI"), [addTf, setAddTf] = useState("");
@@ -3623,6 +3659,7 @@ function BtReview({ trade, trades, onPatch }) {
   const score = (k, label) => <div style={{ marginBottom: 12 }}><div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, marginBottom: 6 }}><span style={{ fontWeight: 600 }}>{label}</span><b className="tnum" style={{ color: r[k] == null ? C.textMuted : r[k] >= 8 ? C.teal : r[k] >= 5 ? C.amber || "#f5b700" : C.red }}>{r[k] == null ? "–" : r[k]} / 10</b></div>
     <div style={{ display: "grid", gridTemplateColumns: "repeat(10, 1fr)", gap: 4 }}>{Array.from({ length: 10 }, (_, i) => i + 1).map((v) => <button key={v} onClick={() => up(k, r[k] === v ? null : v)} style={{ padding: "7px 0", borderRadius: 6, border: `1px solid ${r[k] === v ? C.purple : C.border}`, background: r[k] != null && v <= r[k] ? C.purple + "33" : "transparent", color: C.text, fontSize: 12.5, fontWeight: 600, cursor: "pointer", fontFamily: "inherit" }}>{v}</button>)}</div></div>;
   return <div>
+    <BtAnalyse t={trade} r={r} commit={commit} toggle={toggle} />
     <div style={sec}>
       <div style={lab}>Setup</div>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 10 }}>{pd.length ? pd.map((x) => <span key={x.pd + x.tf} style={{ ...chipS(true), display: "inline-flex", alignItems: "center", gap: 6 }}>{x.pd}{x.tf && <span style={{ opacity: 0.75 }}>{x.tf}</span>}
@@ -6874,7 +6911,7 @@ function replayRealTrade(t, over, view) {
   window.dispatchEvent(new CustomEvent("tjp-goto", { detail: "backtest" }));
 }
 
-function TradeDetail({ trade, onBack, onEdit, onDelete, onVerdictChange, onRetroSave, onPatch, appSettings }) {
+function TradeDetail({ trade, onBack, onEdit, onDelete, onVerdictChange, onRetroSave, onPatch, appSettings, editLabel }) {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [activeTab, setActiveTab] = useState("avant");
   const [aiLoading, setAiLoading] = useState(false);
@@ -6935,7 +6972,7 @@ function TradeDetail({ trade, onBack, onEdit, onDelete, onVerdictChange, onRetro
         </div>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           {tvSimSym(trade.pair) && trade.accountId !== BT_ACC && <button onClick={() => replayRealTrade(trade, null, true)} title="Rejoue ce trade au moment exact de l'entrée, avec ton entrée, ton SL, ton TP et tes lots" style={{ ...btn.ghost }}><Rewind size={13} /> Rejouer</button>}
-          <button onClick={() => onEdit(trade)} style={btn.ghost}><Edit3 size={13} /> Modifier</button>
+          <button onClick={() => onEdit(trade)} style={editLabel ? { ...btn.ghost, color: C.purpleBright, borderColor: C.purple } : btn.ghost}>{editLabel ? <Brain size={13} /> : <Edit3 size={13} />} {editLabel || "Modifier"}</button>
           <button onClick={() => shareTradeCard(trade)} style={btn.ghost} aria-label="Partager"><Share2 size={15} /></button>
           {confirmDelete
             ? <button onClick={() => onDelete(trade.id)} style={{ ...btn.ghost, color: C.red, borderColor: `${C.red}50` }}>Confirmer</button>
@@ -12703,7 +12740,7 @@ export default function TradingJournalApp() {
           ) : (
             <div style={{ maxWidth: 1600, margin: "0 auto" }}>
               {view === "dashboard" && <div className="dash-split" style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) 320px", gap: 16, alignItems: "start" }}><div style={{ minWidth: 0 }}><Dashboard extra={null} account={activeAccount} trades={accountTrades} onOpenTrade={openTradeDetail} setView={setView} onStatusChange={updateTradeStatus} initialBalance={initialBalance} /></div><div style={{ display: "flex", flexDirection: "column", gap: 16 }}><PlanBullets onEdit={() => setView("plan")} /><ChallengeHomeCard trades={trades} account={activeAccount} accounts={accounts} onSaveAccounts={saveAccounts} onSwitchAccount={switchAccount} onSettings={() => setView("settings")} /><CfFaq account={activeAccount} /></div></div>}
-              {view === "backtest" && <BacktestPage trades={trades} appSettings={appSettings} pairs={appSettings.pairs} showToast={showToast} onSave={saveBt} onDelete={deleteBt} onPatch={(id, data) => patchTrade(id, data)} renderDetail={(t, close) => <TradeDetail trade={t} onBack={close} onEdit={() => window.dispatchEvent(new CustomEvent("tjp-bt-edit", { detail: { id: t.id } }))} onDelete={(id) => { deleteBt(id); close(); }} onVerdictChange={updateVerdict} appSettings={appSettings} onRetroSave={(id, data) => patchTrade(id, data, 800)} onPatch={(id, data) => patchTrade(id, data)} />} />}
+              {view === "backtest" && <BacktestPage trades={trades} appSettings={appSettings} pairs={appSettings.pairs} showToast={showToast} onSave={saveBt} onDelete={deleteBt} onPatch={(id, data) => patchTrade(id, data)} renderDetail={(t, close) => <TradeDetail trade={t} onBack={close} onEdit={() => { const el = document.getElementById("bt-analyse"); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }} editLabel="Analyser" onDelete={(id) => { deleteBt(id); close(); }} onVerdictChange={updateVerdict} appSettings={appSettings} onRetroSave={(id, data) => patchTrade(id, data, 800)} onPatch={(id, data) => patchTrade(id, data)} />} />}
               {rpEditId && (() => { const t = trades.find((x) => x.id === rpEditId); return t ? <QuickTradeModal key={t.id} trade={t} appSettings={appSettings} onClose={() => setRpEditId(null)} onPatch={patchTrade} onOpenFull={(x) => { setRpEditId(null); openTradeDetail(x); }} /> : null; })()}
               {view === "trades" && <TradesList trades={accountTrades} onDeleteMany={deleteTrades} appSettings={appSettings} onPatch={patchTrade} onOpen={openTradeDetail} onNew={openNewTrade} onStatusChange={updateTradeStatus} onHome={() => setView("dashboard")} />}
               {view === "tradeDetail" && (
