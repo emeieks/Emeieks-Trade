@@ -1674,17 +1674,18 @@ function BacktestLab0({ onSave, onDelete, appTrades = [], getApp }) {
      le premier touché gagne (SL et cible dans la même bougie = SL, par prudence). Rien touché avant ta sortie : ton R réel, plafonné à la cible. */
   function altOf(tr) {
     if (!R.rows || tr.slOff || !tr.openT || !tr.closeT) return null; const sl = tr.sl0 ?? tr.sl, risk = Math.abs(tr.entry - sl); if (!risk) return null;
-    const i0 = tvBsRows(R.rows, tr.openT), i1 = tvBsRows(R.rows, tr.closeT), out = {};
-    for (const k of [1, 1.5, 2]) { const tg = tr.entry + tr.side * risk * k; let res = null;
-      for (let i = i0 + 1; i <= i1 && i < R.rows.length; i++) { const [, , h, l] = R.rows[i]; const slHit = tr.side > 0 ? l <= sl : h >= sl, tgHit = tr.side > 0 ? h >= tg : l <= tg; if (slHit) { res = -1; break; } if (tgHit) { res = k; break; } }
+    /* même entrée, même SL : on suit le prix (même après ta sortie, invisible) jusqu'à toucher la cible ou le SL */
+    const i0 = tvBsRows(R.rows, tr.openT), iEnd = Math.min(R.rows.length - 1, i0 + 4000), out = { v: 2, riskUsd: +(tr.risk || 0).toFixed(2), hit: {} };
+    for (const k of [1, 1.5, 2]) { const tg = tr.entry + tr.side * risk * k; let res = null, at = null;
+      for (let i = i0 + 1; i <= iEnd; i++) { const [t, , h, l] = R.rows[i]; const slHit = tr.side > 0 ? l <= sl : h >= sl, tgHit = tr.side > 0 ? h >= tg : l <= tg; if (slHit) { res = -1; at = t; break; } if (tgHit) { res = k; at = t; break; } }
       if (res == null) res = Math.max(-1, Math.min(k, ((tr.exit - tr.entry) * tr.side) / risk));
-      out["r" + String(k).replace(".", "")] = +res.toFixed(2); }
+      const key = "r" + String(k).replace(".", ""); out[key] = +res.toFixed(2); out.hit[key] = at; }
     return out;
   }
   const [showNew, setShowNew] = useState(false);
   /* trades déjà enregistrés sans ce calcul : on le complète une fois par session */
   useEffect(() => { const t = setTimeout(() => { try { const k = "tjp_bt_alt1_" + ((curSess() || {}).id || ""); if (localStorage.getItem(k) || !R.rows) return; const app = (getApp ? getApp() : appTrades) || [];
-    [...(R.archive || []), ...(R.trades || [])].forEach((tr) => { if (tr.status !== "closed" || !tr.appId) return; const a = app.find((x) => x.id === tr.appId); if (!a || (a.rules || {}).alt) return; const alt = altOf(tr); if (alt) window.dispatchEvent(new CustomEvent("tjp-patch-trade", { detail: { id: a.id, patch: { rules: { ...(a.rules || {}), alt } } } })); });
+    [...(R.archive || []), ...(R.trades || [])].forEach((tr) => { if (tr.status !== "closed" || !tr.appId) return; const a = app.find((x) => x.id === tr.appId); if (!a || ((a.rules || {}).alt || {}).v === 2) return; const alt = altOf(tr); if (alt) window.dispatchEvent(new CustomEvent("tjp-patch-trade", { detail: { id: a.id, patch: { rules: { ...(a.rules || {}), alt } } } })); });
     localStorage.setItem(k, "1"); } catch (e) {} }, 6000); return () => clearTimeout(t); }, [sess.cur]);
   /* réparation : trades du backtest dont l'année avait été changée par erreur (2011 → 2022 / 2026) : on renvoie la vraie date du replay */
   useEffect(() => { const t = setTimeout(() => { try { const k = "tjp_bt_resave2_" + ((curSess() || {}).id || ""); if (localStorage.getItem(k) || !R.saveApp) return; [...(R.archive || []), ...(R.trades || [])].forEach((tr) => { if (tr.status === "closed" && tr.appId && tr.openT && tr.closeT) window.dispatchEvent(new CustomEvent("tjp-patch-trade", { detail: { id: tr.appId, patch: { entryTime: new Date(tr.openT * 1000).toISOString(), exitTime: new Date(tr.closeT * 1000).toISOString() } } })); }); localStorage.setItem(k, "1"); } catch (e) {} }, 4000); return () => clearTimeout(t); }, [sess.cur]);
@@ -3630,6 +3631,17 @@ function BtAnalyse({ t, r, commit, toggle }) { const ins = btInsights(t); const 
         <span style={{ fontSize: 16 }}>{x.ic}</span><span style={{ flex: 1, fontSize: 13.5, lineHeight: 1.45 }}>{x.txt}</span>
         {(x.good || x.bad) && <button onClick={() => (x.good ? tg(x.good) : toggle(x.bad))} style={chip(acc, x.good ? C.teal : C.red)}>{acc ? "✓ Noté" : "+ " + (x.good || x.bad)}</button>}</div>; }) : <div style={{ fontSize: 13, color: C.textMuted }}>Rien de particulier repéré.</div>}
     </div>
+    {(t.rules || {}).alt && (() => { const A = t.rules.alt; const ru = A.riskUsd || (Math.abs(Number(t.resultR)) > 0.05 ? Math.abs((Number(t.resultUsd) || 0) / Number(t.resultR)) : 0); const real = Number(t.resultR) || 0;
+      const fmt = (v) => (v >= 0 ? "+" : "-") + "$" + Math.abs(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      return <div style={box}><div style={{ fontSize: 15, fontWeight: 800, marginBottom: 4 }}>Même SL, autre cible</div><div style={{ fontSize: 12.5, color: C.textMuted, marginBottom: 8 }}>Ce qui se serait passé avec un TP à 1 R, 1,5 R ou 2 R</div>
+        {[["r1", "TP 1 R", 1], ["r15", "TP 1,5 R", 1.5], ["r2", "TP 2 R", 2]].map(([k, l, tg]) => { const v = A[k]; if (v == null) return null; const ok = v >= tg - 0.001, sl = v <= -0.999; const best = v > real + 0.05;
+          return <div key={k} style={{ display: "flex", alignItems: "center", gap: 10, padding: "9px 0", borderTop: `1px solid ${C.border}` }}>
+            <span style={{ width: 78, fontSize: 13.5, fontWeight: 700 }}>{l}</span>
+            <span style={{ flex: 1, fontSize: 13, color: ok ? C.teal : sl ? C.red : C.textSecondary, fontWeight: 650 }}>{ok ? "✅ Touché" : sl ? "❌ SL touché avant" : "⏸ Pas atteint (sortie au prix)"}{best && <span style={{ marginLeft: 8, fontSize: 11.5, fontWeight: 700, background: C.teal + "22", color: C.teal, borderRadius: 999, padding: "2px 8px" }}>mieux que ton trade</span>}</span>
+            <b className="tnum" style={{ fontSize: 13.5, color: v > 0 ? C.teal : v < 0 ? C.red : C.textMuted, width: 62, textAlign: "right" }}>{(v >= 0 ? "+" : "") + v.toFixed(2)} R</b>
+            {ru > 0 && <b className="tnum" style={{ fontSize: 13.5, color: v > 0 ? C.teal : v < 0 ? C.red : C.textMuted, width: 96, textAlign: "right" }}>{fmt(v * ru)}</b>}</div>; })}
+        <div style={{ display: "flex", gap: 10, paddingTop: 9, borderTop: `1px solid ${C.border}`, fontSize: 13 }}><span style={{ width: 78, fontWeight: 700 }}>Ton trade</span><span style={{ flex: 1, color: C.textMuted }}>réel</span><b className="tnum" style={{ width: 62, textAlign: "right" }}>{(real >= 0 ? "+" : "") + real.toFixed(2)} R</b>{ru > 0 && <b className="tnum" style={{ width: 96, textAlign: "right" }}>{fmt(Number(t.resultUsd) || real * ru)}</b>}</div>
+      </div>; })()}
     <div style={box}><div style={{ fontSize: 13.5, fontWeight: 750, marginBottom: 8, color: C.teal }}>Ce qui a marché</div><div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>{BT_GOOD.map((m) => <button key={m} onClick={() => tg(m)} style={chip(good.includes(m), C.teal)}>{m}</button>)}</div>
       <div style={{ fontSize: 13.5, fontWeight: 750, margin: "14px 0 8px", color: C.red }}>Ce qui n'a pas marché</div><div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>{BT_BAD.map((m) => <button key={m} onClick={() => toggle(m)} style={chip(bad.includes(m), C.red)}>{m}</button>)}</div>
       <div style={{ fontSize: 13.5, fontWeight: 750, margin: "14px 0 8px" }}>À corriger la prochaine fois</div>
