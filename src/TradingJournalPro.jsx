@@ -1654,11 +1654,11 @@ function BacktestLab0({ onSave, onDelete, appTrades = [], getApp }) {
       undo.push(() => { R.shotRange = null; R.chart.timeScale().applyOptions({}); }); } catch (e) {} return () => undo.reverse().forEach((f) => { try { f(); } catch (e) {} }); };
   const autoShot = R.autoShot = (tr) => { if (R.playingNow) { (R.shotWait = R.shotWait || []).push(tr); return; } const prev = R.selTr, hid0 = R.hidden; R.hidden = false; R.selTr = tr; R.shotMode = true; /* dessins toujours sur la photo */ R.dirty = true;
     /* le graphique ne bouge plus à l'écran : on fige l'image actuelle par-dessus pendant le cadrage de la photo */
-    let cover = null; try { const box = boxRef.current, cv = R.chart.takeScreenshot(), ov = ovRef.current; cover = document.createElement("canvas"); cover.width = cv.width; cover.height = cv.height; const g = cover.getContext("2d"); g.drawImage(cv, 0, 0); if (ov && ov.width) g.drawImage(ov, 0, 0, cv.width, cv.height); Object.assign(cover.style, { position: "absolute", left: 0, top: 0, width: box.clientWidth + "px", height: box.clientHeight + "px", zIndex: 30, pointerEvents: "none" }); box.appendChild(cover); } catch (e) { cover = null; }
+    let cover = null; try { const box = boxRef.current, cv = R.chart.takeScreenshot(), ov = ovRef.current; cover = document.createElement("canvas"); cover.width = box.clientWidth; cover.height = box.clientHeight; /* taille écran (pas ×3) : peu de mémoire sur iPhone */ const g = cover.getContext("2d"); g.drawImage(cv, 0, 0, cover.width, cover.height); if (ov && ov.width) g.drawImage(ov, 0, 0, cover.width, cover.height); cv.width = 0; Object.assign(cover.style, { position: "absolute", left: 0, top: 0, width: box.clientWidth + "px", height: box.clientHeight + "px", zIndex: 30, pointerEvents: "none" }); box.appendChild(cover); } catch (e) { cover = null; }
     const lr0 = (() => { try { return R.chart.timeScale().getVisibleLogicalRange(); } catch (e) { return null; } })();
     const unframe = frameTrade(tr); try { rerender(); } catch (e) {}
-    const unfreeze = () => { try { if (lr0) R.chart.timeScale().setVisibleLogicalRange(lr0); R.series.priceScale().applyOptions({ autoScale: true }); } catch (e) {} requestAnimationFrame(() => requestAnimationFrame(() => { try { cover && cover.remove(); } catch (e) {} })); };
-    setTimeout(async () => { try { let { blob, name } = await shotBlob(true); name = name.replace(/\.png$/, ".jpg"); setTimeout(() => window.dispatchEvent(new CustomEvent("tjp-trade-shot", { detail: { id: tr.appId, slot: "after", blob, name } })), 1500); } catch (e) {} R.shotMode = false; R.hidden = hid0; unframe(); unfreeze(); R.dirty = true; if (R.selTr === tr) R.selTr = prev; }, 260); };
+    const unfreeze = () => { try { if (lr0) R.chart.timeScale().setVisibleLogicalRange(lr0); R.series.priceScale().applyOptions({ autoScale: true }); } catch (e) {} requestAnimationFrame(() => requestAnimationFrame(() => { try { if (cover) { cover.remove(); cover.width = 0; } } catch (e) {} })); };
+    setTimeout(async () => { try { let r0; try { r0 = await shotBlob(true); } catch (e1) { await new Promise((r) => setTimeout(r, 400)); r0 = await shotBlob(true); } /* 2e essai si la mémoire manque (iPhone) */ let { blob, name } = r0; name = name.replace(/\.png$/, ".jpg"); setTimeout(() => window.dispatchEvent(new CustomEvent("tjp-trade-shot", { detail: { id: tr.appId, slot: "after", blob, name } })), 1500); } catch (e) {} R.shotMode = false; R.hidden = hid0; unframe(); unfreeze(); R.dirty = true; if (R.selTr === tr) R.selTr = prev; }, 260); };
   /* copier l'image du graphique (à coller dans Discord, notes, etc.) — l'élément du presse-papier est créé tout de suite pour Safari / iPad */
   const copyShot = () => { setCamM(false); try { const pr = shotBlob().then((x) => x.blob.type === "image/png" ? x.blob : new Blob([x.blob], { type: "image/png" }));
       navigator.clipboard.write([new ClipboardItem({ "image/png": pr })]).then(() => setMsg("Image copiée : colle-la où tu veux (Ctrl/Cmd + V).")).catch(() => setMsg("Copie impossible dans ce navigateur : utilise Télécharger.")); } catch (e) { setMsg("Copie impossible dans ce navigateur : utilise Télécharger."); } };
@@ -10883,7 +10883,7 @@ async function shrinkImage(file, maxW = 3200, q = 0.92) { /* photos nettes : ori
 const SHOT_PUB = "/storage/v1/object/public/trade-screenshots/";
 const thumbOf = (u) => (u && u.includes(SHOT_PUB) && !u.endsWith(".t.webp") ? u + ".t.webp" : u);
 async function makeThumbBlob(img, w = 720) { const k = Math.min(1, w / img.naturalWidth); const cv = document.createElement("canvas"); cv.width = Math.round(img.naturalWidth * k); cv.height = Math.round(img.naturalHeight * k);
-  const g = cv.getContext("2d"); g.imageSmoothingQuality = "high"; g.drawImage(img, 0, 0, cv.width, cv.height); return await new Promise((r) => cv.toBlob(r, "image/webp", 0.82)); }
+  const g = cv.getContext("2d"); g.imageSmoothingQuality = "high"; g.drawImage(img, 0, 0, cv.width, cv.height); const b = await new Promise((r) => cv.toBlob(r, "image/webp", 0.82)); cv.width = 0; return b; }
 async function putThumb(name, blob) { if (!blob) return; try { await fetch(`${SUPABASE_URL}/storage/v1/object/trade-screenshots/${name}.t.webp`, { method: "POST", headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}`, "Content-Type": "image/webp", "x-upsert": "true" }, body: blob }); } catch (e) {} }
 const thumbTried = new Set();
 /* image de case : miniature si elle existe, sinon l'original (et on crée la miniature pour la prochaine fois) */
@@ -10909,7 +10909,7 @@ async function uploadToStorage(file0) {
     const err = await res.text();
     throw new Error("Upload Storage échoué : " + err);
   }
-  if (file.type && file.type.startsWith("image/") && file.type !== "image/gif") { try { const url = URL.createObjectURL(file); const img = await new Promise((r, j) => { const i = new Image(); i.onload = () => r(i); i.onerror = j; i.src = url; }); putThumb(filename, await makeThumbBlob(img)); URL.revokeObjectURL(url); } catch (e) {} }
+  if (file.type && file.type.startsWith("image/") && file.type !== "image/gif") setTimeout(async () => { try { const url = URL.createObjectURL(file); const img = await new Promise((r, j) => { const i = new Image(); i.onload = () => r(i); i.onerror = j; i.src = url; }); putThumb(filename, await makeThumbBlob(img)); URL.revokeObjectURL(url); } catch (e) {} }, 1500); /* miniature après coup : ne retarde pas la photo */
   return `${SUPABASE_URL}/storage/v1/object/public/trade-screenshots/${filename}`;
 }
 
