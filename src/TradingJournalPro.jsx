@@ -269,7 +269,7 @@ function fmtUsdSigned(n) {
 }
 function fmtUsd(n) {
   if (n === null || n === undefined || Number.isNaN(n)) return "—";
-  return `$${Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`;
+  return `$${Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`; /* toujours 2 chiffres après la virgule */
 }
 function fmtR(n) {
   if (n === null || n === undefined || Number.isNaN(n)) return "—";
@@ -1229,6 +1229,8 @@ function tvSetSym(sym) { const S = TV_SYMS[sym] || TV_SYMS.EURUSD; try { for (co
 
 /* calculatrice automatique (comme la page Calculatrice) : lots = risque $ / ((SL + spread) × valeur du pip), arrondi vers le bas à 0,01 */
 const tvLots = (bal, pct, slPips) => Math.max(0.01, Math.floor(((bal * pct) / 100 / ((Math.max(0.1, slPips) + TV_SPREAD) * TV_PIPVAL)) * 100 + 1e-9) / 100);
+/* 3 modèles d'affichage : ordi, iPhone, iPad */
+const TV_DEV = (() => { try { const t = window.matchMedia("(hover: none) and (pointer: coarse)").matches; if (!t) return "desktop"; return Math.min(screen.width, screen.height) < 600 ? "phone" : "tablet"; } catch (e) { return "desktop"; } })();
 const TV_TOUCH = typeof window !== "undefined" && !!window.matchMedia && window.matchMedia("(hover: none) and (pointer: coarse)").matches; /* vrai tactile seulement (iPhone / iPad), pas un ordi avec écran tactile */
 const TV_FONT = "-apple-system, BlinkMacSystemFont, 'Trebuchet MS', Roboto, Ubuntu, sans-serif";
 const TV_TFLAB = { 5: "M5", 15: "M15", 30: "M30", 60: "H1", 120: "H2", 180: "H3", 240: "H4", 360: "H6", 480: "H8", 720: "H12", 1440: "D", 10080: "W", 43200: "M" };
@@ -1719,6 +1721,9 @@ function BacktestLab0({ onSave, onDelete, appTrades = [], getApp }) {
   /* outil de dessin actif : croix bleue en pointillé comme TradingView (point d'ancrage) */
   useEffect(() => { TV_XHB.on = !!(tool && !["cursor", "cross", "dot", "eraser"].includes(tool)); if (!R.chart) return; const draw = TV_XHB.on;
     const L = draw ? { color: "#2962ff", style: 2, width: 1, labelBackgroundColor: "#131722" } : { color: R.cfg.xhCol || "#9598a1", style: R.cfg.xhStyle ?? 3, width: 1, labelBackgroundColor: TV.text };
+    /* écran tactile : croix bleue au centre, on la déplace en glissant le doigt n'importe où (comme l'app TradingView), toucher = poser l'ancre */
+    R.anc = null; R.ancT = null; if (TV_TOUCH && draw && boxRef.current && !["long", "short"].includes(tool)) { const el = boxRef.current; let ps = 60; try { ps = R.chart.priceScale("right").width(); } catch (e) {} R.anc = { x: (el.clientWidth - ps) / 2, y: el.clientHeight / 2 }; R.mouse = { ...R.anc }; setTimeout(() => R.ancSync && R.ancSync(), 30); }
+    else if (R.chart) { try { R.chart.clearCrosshairPosition(); } catch (e) {} }
     try { R.chart.applyOptions({ crosshair: { vertLine: L, horzLine: L } }); if (R.minis) R.minis.forEach((m) => m.chart && m.chart.applyOptions({ crosshair: { vertLine: L, horzLine: L } })); } catch (e) {} R.dirty = true; }, [tool]);
   const tfSec = () => (R.agg ? R.agg.min * 60 : 900);
 
@@ -2582,7 +2587,18 @@ function BacktestLab0({ onSave, onDelete, appTrades = [], getApp }) {
       return null;
     };
     const hitBody = ({ x, y }) => R.trades.slice().reverse().find((tr) => { if (tr.status === "closed" && (!R.cfg.showClosed || tr.hidden)) return false; const B = tradeBox(tr); return B && x >= B.x1 && x <= B.x2 && y >= Math.min(B.ys, B.yt) && y <= Math.max(B.ys, B.yt); });
+    /* mode « trackpad » tactile pour dessiner */
+    const ancSync = R.ancSync = () => { if (!R.anc) return; R.mouse = { ...R.anc }; try { const t = xToT(R.anc.x), pr = yToP(R.anc.y); if (t != null && pr != null) R.chart.setCrosshairPosition(pr, t, R.series); } catch (e) {}
+      if (R.pend) { const pt = snapPt(R.anc.x, R.anc.y, false), P = R.pend.pts; if (TV_TOOLS[R.pend.type] && TV_TOOLS[R.pend.type].mode !== "free") P[P.length - 1] = pt; } R.dirty = true; };
+    const synth = (q) => { const r = el.getBoundingClientRect(); return { clientX: r.left + q.x, clientY: r.top + q.y, button: 0, ctrlKey: false, shiftKey: false, metaKey: false, stopPropagation() {}, preventDefault() {} }; };
+    const ancOn = () => TV_TOUCH && R.anc && R.tool && !["cursor", "cross", "dot", "eraser", "long", "short"].includes(R.tool) && !(TV_TOOLS[R.tool] && TV_TOOLS[R.tool].mode === "free");
+    const tStart = (e) => { if (!ancOn() || !e.touches || e.touches.length !== 1) return false; const p = pos(e); if (p.x > el.clientWidth - R.chart.priceScale("right").width()) return false; e.stopPropagation(); e.preventDefault(); R.ancT = { f: p, a: { ...R.anc }, moved: false }; return true; };
+    const tMove = (e) => { if (!R.ancT) return false; e.stopPropagation(); e.preventDefault(); const p = pos(e), T = R.ancT; const dx = p.x - T.f.x, dy = p.y - T.f.y; if (Math.hypot(dx, dy) > 6) T.moved = true;
+      const ps = R.chart.priceScale("right").width(); R.anc = { x: Math.max(2, Math.min(el.clientWidth - ps - 2, T.a.x + dx)), y: Math.max(2, Math.min(el.clientHeight - 2, T.a.y + dy)) }; ancSync(); return true; };
+    const tEnd = (e) => { if (!R.ancT) return false; const T = R.ancT; R.ancT = null; e.stopPropagation(); e.preventDefault(); if (T.moved) return true;
+      const ev = synth(R.anc); down(ev); up(ev); /* toucher sans glisser = poser le point à la croix */ if (R.anc) ancSync(); rerender(); return true; };
     const down = (e) => {
+      if (e.touches && tStart(e)) return;
       const ae = document.activeElement; if (ae && /SELECT|INPUT/.test(ae.tagName)) ae.blur(); /* le clavier revient au graphique */
       if (!R.agg || (e.button !== undefined && e.button !== 0)) return; const p = pos(e);
       if (R.active && R.minis && R.minis.size) { R.active = null; R.setStepX && R.setStepX(R.tfCur || 15); R.sel = -1; R.selOn = null; R.minis.forEach((m) => m.redraw()); R.rerenderX && R.rerenderX(); } /* on continue : le clic sert aussi à dessiner, pas seulement à activer le graphique */
@@ -2627,6 +2643,7 @@ function BacktestLab0({ onSave, onDelete, appTrades = [], getApp }) {
       if (tool === "channel") R.pend.off = -20 * TV_PIP;
     };
     const move = (e) => {
+      if (e.touches && tMove(e)) return;
       if (!R.agg) return; const p = pos(e); R.mouse = p; { const xt = xToT(p.x); if (xt != null) { R.xT = xt; R.xSrc = "main"; if (R.minis && R.minis.size && (!R.xRaf)) R.xRaf = requestAnimationFrame(() => { R.xRaf = 0; R.minis.forEach((m) => m.redraw()); }); } } /* réticule synchronisé sur l'autre graphique */
       /* on ne redessine que si quelque chose change sous la souris (survol d'un trade, tracé, glisser) */
       if (R.pend || R.drag || R.dragS || R.tool !== "cursor" || R.lastMeasure || R.selBar) R.dirty = true;
@@ -2675,6 +2692,7 @@ function BacktestLab0({ onSave, onDelete, appTrades = [], getApp }) {
       const ht = hitTrade(p); el.style.cursor = ht ? (ht.kind === "move" ? "move" : ht.kind === "end" ? "ew-resize" : "ns-resize") : sh ? (sh.mode === "move" ? "move" : "pointer") : "crosshair";
     };
     const up = (e) => {
+      if (e && e.changedTouches && tEnd(e)) return;
       if (R.rectTap) { const T0 = R.rectTap; R.rectTap = null; let q = R.mouse; try { const t = e && e.changedTouches && e.changedTouches[0]; if (t || (e && e.clientX != null)) q = pos(t ? { clientX: t.clientX, clientY: t.clientY } : e); } catch (er) {} if (!q || Math.hypot(q.x - T0.x, q.y - T0.y) < 5) { if (R.draws[T0.i]) { R.sel = T0.i; R.dirty = true; rerender(); } } }
       if (R.drag) { R.drag = null; rerender(); }
       if (R.dragS) { R.dragS = null; rerender(); }
@@ -2898,7 +2916,7 @@ function BacktestLab0({ onSave, onDelete, appTrades = [], getApp }) {
               ["PWL", R.cfg.lv.pw && R.cfg.lv.pwl !== false, (v) => setCfg({ ...R.cfg, lv: { ...R.cfg.lv, pw: true, pwl: v } })], ["IA · Setups manqués (BISI H4, breaker H1…)", !!R.cfg.miss, (v) => setCfg({ ...R.cfg, miss: v })]];
   try { window.__TVQA = { R, shotBlob, frameTrade, autoShot, pickTool, indList, setCfg, rerender, order: (sd, o = {}) => order(sd, { chk: { qa: 1 }, ...o }), orderUI: order, parse: tvParseTrade, closeOne, step, nextCandle, toggleLvl, goToIndex, setTf, setPlaying }; } catch (e) {} /* accès pour les tests automatiques */
   return (
-    <div ref={wrapRef} className={"tvw" + (zen ? " zen" : "") + (TV_TOUCH ? " touch" : "")} style={{ position: "relative", background: TV.bg, color: TV.text, border: fs || zen ? "none" : `1px solid ${TV.border}`, borderRadius: fs || zen ? 0 : 6, overflow: "hidden", display: "flex", flexDirection: "column", ...(fs || zen ? (narrowL ? { position: "fixed", top: 0, left: 0, right: 0, bottom: "calc(64px + env(safe-area-inset-bottom))", zIndex: 9999, maxWidth: "100vw" } : { position: "fixed", inset: 0, zIndex: 9999, height: "100dvh", maxWidth: "100vw" }) : narrowL ? { height: "calc(100dvh - 215px - env(safe-area-inset-bottom))", minHeight: 360, maxWidth: "100%" } : { height: "calc(100dvh - 160px)", minHeight: 520, maxWidth: "100%" } /* iPhone : la barre de replay reste au-dessus du menu du bas */), fontFamily: TV_FONT, fontSize: 14 }}>
+    <div ref={wrapRef} className={"tvw dev-" + TV_DEV + (zen ? " zen" : "") + (TV_TOUCH ? " touch" : "")} style={{ position: "relative", background: TV.bg, color: TV.text, border: fs || zen ? "none" : `1px solid ${TV.border}`, borderRadius: fs || zen ? 0 : 6, overflow: "hidden", display: "flex", flexDirection: "column", ...(fs || zen ? (narrowL ? { position: "fixed", top: 0, left: 0, right: 0, bottom: "calc(64px + env(safe-area-inset-bottom))", zIndex: 9999, maxWidth: "100vw", paddingTop: "env(safe-area-inset-top, 0px)" /* iPhone : sous l'heure et la batterie */ } : { position: "fixed", inset: 0, zIndex: 9999, height: "100dvh", maxWidth: "100vw", paddingTop: TV_TOUCH ? "env(safe-area-inset-top, 0px)" : 0, boxSizing: "border-box" }) : narrowL ? { height: "calc(100dvh - 215px - env(safe-area-inset-bottom))", minHeight: 360, maxWidth: "100%" } : { height: "calc(100dvh - 160px)", minHeight: 520, maxWidth: "100%" } /* iPhone : la barre de replay reste au-dessus du menu du bas */), fontFamily: TV_FONT, fontSize: 14 }}>
       <style>{`
         /* téléphone / tablette : barres compactes et sombres comme l'app TradingView (une seule rangée, pas de lettres, pas de barre de défilement) */
         .tvw.touch .tv-dk { background: #1c1c1e !important; border: none !important; border-radius: 12px !important; box-shadow: 0 6px 20px rgba(0,0,0,.30) !important; padding: 3px 4px !important; gap: 0 !important; scrollbar-width: none; }
@@ -3137,7 +3155,7 @@ function BacktestLab0({ onSave, onDelete, appTrades = [], getApp }) {
             </div>
           )}
           {/* barre des favoris flottante (déplaçable) */}
-          {(favOpen || (zen && !cfg.favTop)) && !live && TV_TOUCH && <TvMobBar tool={tool} pick={pickTool} pos={favPos} setPos={setFavPos} />}
+          {(favOpen || (zen && !cfg.favTop)) && !live && TV_TOUCH && <TvMobBar tool={tool} pick={pickTool} pos={favPos} setPos={setFavPos} dock={TV_DEV === "phone"} />}
           {(favOpen || (zen && !cfg.favTop)) && !live && !TV_TOUCH && (
             <div className="tv-dk" style={{ position: "absolute", left: TV_TOUCH ? `max(4px, min(${favPos.x}px, calc(100% - 340px)))` : favPos.x, top: favPos.y, maxWidth: "calc(100% - 8px)", overflowX: TV_TOUCH ? "auto" : undefined, zIndex: 9, background: "#fff", border: `1px solid ${TV.border}`, borderRadius: 8, boxShadow: "0 2px 12px rgba(0,0,0,0.12)", display: "flex", alignItems: "center", padding: "3px 4px", gap: 1 }}>
               <div title="Déplacer la barre" onMouseDown={(e) => { e.preventDefault(); const sx = e.clientX - favPos.x, sy = e.clientY - favPos.y; const mv = (ev) => setFavPos({ x: Math.max(0, ev.clientX - sx), y: Math.max(0, ev.clientY - sy) }); const upf = () => { window.removeEventListener("mousemove", mv); window.removeEventListener("mouseup", upf); }; window.addEventListener("mousemove", mv); window.addEventListener("mouseup", upf); }}
@@ -3376,7 +3394,11 @@ function TvMobIcon({ id }) { const c = { fill: "none", stroke: "#d4d4d4", stroke
     short: <><path d="M8 8h16M4 20h20" {...c} />{dot(5.8, 8)}{dot(5.8, 20)}<path d="M4 14h20" {...c} /><path d="M17 10.4c-.4-.6-1-.9-1.8-.9-1 0-1.7.5-1.7 1.2 0 1.6 3.6.8 3.6 2.5 0 .8-.8 1.3-1.9 1.3-.9 0-1.6-.4-2-1" {...c} strokeWidth="1.05" /></>,
     text: <><path d="M7 7.5V6h14v1.5M14 6v16M11 22h6" {...c} strokeWidth="1.35" /></> };
   return <svg width="27" height="27" viewBox="0 0 28 28" aria-hidden="true">{g[id]}</svg>; }
-function TvMobBar({ tool, pick, pos, setPos }) {
+function TvMobBar({ tool, pick, pos, setPos, dock }) {
+  /* iPhone : barre fixée sous le nom et les prix du graphique, défilable, ne cache plus le nom et les prix en haut */
+  if (dock) return <div style={{ position: "absolute", left: 8, right: 8, top: 62, zIndex: 9, height: 44, display: "flex", alignItems: "center", justifyContent: "safe center", overflowX: "auto", background: "#1d1d1d", borderRadius: 13, boxShadow: "0 6px 18px rgba(0,0,0,0.3)", padding: "0 4px", touchAction: "pan-x", scrollbarWidth: "none" }}>
+    {TV_MOB_TOOLS.map((id) => <button key={id} title={(TV_TOOLS[id] || {}).n} onClick={() => pick(id)} style={{ flex: "0 0 auto", width: 42, height: 40, padding: 0, border: "none", borderRadius: 9, background: tool === id ? "#3a3a3a" : "transparent", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}><TvMobIcon id={id} /></button>)}
+  </div>;
   const drag = (e) => { e.preventDefault(); const sx = e.clientX - pos.x, sy = e.clientY - pos.y; const mv = (ev) => setPos({ x: Math.max(0, ev.clientX - sx), y: Math.max(0, ev.clientY - sy) }); const up = () => { window.removeEventListener("pointermove", mv); window.removeEventListener("pointerup", up); }; window.addEventListener("pointermove", mv); window.addEventListener("pointerup", up); };
   return <div style={{ position: "absolute", left: `max(4px, min(${pos.x}px, calc(100% - 340px)))`, top: pos.y, zIndex: 9, height: 36, display: "flex", alignItems: "center", background: "#1d1d1d", borderRadius: 11, boxShadow: "0 4px 14px rgba(0,0,0,0.28)", padding: "0 4px 0 0", touchAction: "none" }}>
     <div onPointerDown={drag} style={{ width: 22, height: 35, display: "flex", alignItems: "center", justifyContent: "center", cursor: "grab" }}><svg width="8" height="14" viewBox="0 0 8 14" aria-hidden="true">{[0, 1].map((x) => [0, 1, 2].map((y) => <circle key={x + "" + y} cx={1.5 + x * 5} cy={2 + y * 5} r="1.2" fill="#5b5b5b" />))}</svg></div>
@@ -5448,18 +5470,16 @@ function Dashboard({ trades, onOpenTrade, setView, onStatusChange, initialBalanc
       <div style={{ display: "grid", gridTemplateColumns: account ? "minmax(0,1fr) minmax(0,1fr)" : "1fr", gap: 10, marginBottom: 14 }}>
         <Card className="kpi" style={{ padding: "18px 20px", display: "flex", flexDirection: "column", justifyContent: "center", minWidth: 0, }}>
           <div style={{ fontSize: 12.5, fontWeight: 500, color: C.textMuted }}>Solde</div>
-          <div className="tnum dash-solde" style={{ fontSize: 30, fontWeight: 600, letterSpacing: -0.8, color: C.text, lineHeight: 1.1, marginTop: 4, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{fmtUsd(stats.currentBalance).replace(".00", "")}</div>
-          <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 8, flexWrap: "wrap" }}><span className="tnum" style={{ fontSize: 13.5, fontWeight: 600, color: stats.totalPnl >= 0 ? C.teal : C.red }}>{fmtUsdSigned(stats.totalPnl).replace(".00", "")}</span>{initialBalance > 0 && <span className="tnum" style={{ fontSize: 12.5, fontWeight: 600, color: C.textMuted }}>{(stats.totalPnl >= 0 ? "+" : "") + ((stats.totalPnl / initialBalance) * 100).toFixed(2)} %</span>}</div>
+          <div className="tnum dash-solde" style={{ fontSize: 30, fontWeight: 600, letterSpacing: -0.8, color: C.text, lineHeight: 1.1, marginTop: 4, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{fmtUsd(stats.currentBalance)}</div>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 8, flexWrap: "wrap" }}><span className="tnum" style={{ fontSize: 13.5, fontWeight: 600, color: stats.totalPnl >= 0 ? C.teal : C.red }}>{fmtUsdSigned(stats.totalPnl)}</span>{initialBalance > 0 && <span className="tnum" style={{ fontSize: 12.5, fontWeight: 600, color: C.textMuted }}>{(stats.totalPnl >= 0 ? "+" : "") + ((stats.totalPnl / initialBalance) * 100).toFixed(2)} %</span>}</div>
         </Card>
         {account && (() => { const funded = account.type === "funded" || account.challenge?.phase === "Financé"; const ph = String(account.challenge?.phase || 1).replace(/^phase\s*/i, ""); const st = funded ? "Financé" : account.type === "challenge" || isCF(account) ? `Challenge · Phase ${ph}` : account.type === "real" ? "Compte réel" : account.type === "demo" ? "Démo" : account.name;
           const pl = account.platform; const logo = pl === "mt5" ? <Mt5Logo size={34} /> : pl === "tradelocker" ? <TlLogo size={34} /> : isCF(account) ? <img loading="lazy" decoding="async" src={CF_SHIELD} alt="" style={{ width: 34, height: 32 }} /> : <AccountLogo acc={account} size={34} />;
-          return <Card className="kpi" style={{ padding: "18px 20px", display: "flex", alignItems: "center", gap: 14, minWidth: 0 }}>
-            {logo}
-            <div style={{ minWidth: 0 }}>
-              <div style={{ fontSize: 12, fontWeight: 800, color: funded ? C.teal : C.amber, lineHeight: 1.25 }}>{st}</div>
-              <div className="tnum" style={{ fontSize: 24, fontWeight: 700, letterSpacing: -0.6, color: C.text, marginTop: 2 }}>{fmtUsd(Number(account.balance) || initialBalance).replace(".00", "")}</div>
-              <div style={{ fontSize: 11.5, color: C.textMuted, fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{pl === "mt5" ? "MT5" : pl === "tradelocker" ? "TradeLocker" : isCF(account) ? "ClickFunded" : account.name}</div>
-            </div>
+          /* même typo que la carte Solde : petit libellé, grand montant, ligne de détail */
+          return <Card className="kpi" style={{ padding: "18px 20px", display: "flex", flexDirection: "column", justifyContent: "center", minWidth: 0 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}><span style={{ display: "inline-flex", width: 18, height: 18, alignItems: "center", justifyContent: "center", flexShrink: 0, overflow: "hidden", borderRadius: 4 }}>{pl === "mt5" ? <Mt5Logo size={18} /> : pl === "tradelocker" ? <TlLogo size={18} /> : isCF(account) ? <img src={CF_SHIELD} alt="" style={{ width: 18, height: 17 }} /> : <AccountLogo acc={account} size={18} />}</span><span style={{ fontSize: 12.5, fontWeight: 500, color: C.textMuted, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{pl === "mt5" ? "MT5" : pl === "tradelocker" ? "TradeLocker" : isCF(account) ? "ClickFunded" : account.name}</span></div>
+            <div className="tnum dash-solde" style={{ fontSize: 30, fontWeight: 600, letterSpacing: -0.8, color: C.text, lineHeight: 1.1, marginTop: 4, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{fmtUsd(Number(account.balance) || initialBalance)}</div>
+            <div style={{ marginTop: 8, fontSize: 13.5, fontWeight: 600, color: funded ? C.teal : C.amber, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{st}</div>
           </Card>; })()}
       </div>
       {/* Ligne 2 — courbe d'équité large */}
@@ -5804,7 +5824,7 @@ function TradesList({ trades, onOpen: onOpenFull, onNew, onStatusChange, onHome,
                     </div>
                   </div>
                   <div style={{ textAlign: "right" }}>
-                    <div className="tnum" style={{ fontSize: 24, fontWeight: 700, color: monthR > 0 ? C.teal : monthR < 0 ? C.red : C.textSecondary, letterSpacing: -0.5 }}>{monthR >= 0 ? "+" : ""}{monthR.toFixed(1)}R</div>
+                    <div className="tnum" style={{ fontSize: 24, fontWeight: 700, color: monthR > 0 ? C.teal : monthR < 0 ? C.red : C.textSecondary, letterSpacing: -0.5 }}>{monthR >= 0 ? "+" : ""}{monthR.toFixed(2)}R</div>
                     <div className="tnum" style={{ fontSize: 11.5, fontWeight: 600, color: monthR > 0 ? C.teal : monthR < 0 ? C.red : C.textSecondary, marginTop: 1 }}>{fmtUsdSigned(monthPnl)}</div>
                   </div>
                 </button>
@@ -6144,7 +6164,7 @@ function BrokerTradeCard({ t, onOpen, isLast }) {
         </div>
       </div>
       <div style={{ textAlign: "right", flexShrink: 0 }}>
-        <div className="tnum" style={{ fontSize: 15.5, fontWeight: 700, color: V.col }}>{V.isOpenSt ? "En cours" : t.resultUsd != null ? fmtUsdSigned(t.resultUsd).replace(".00", "") : V.statusTxt}</div>
+        <div className="tnum" style={{ fontSize: 15.5, fontWeight: 700, color: V.col }}>{V.isOpenSt ? "En cours" : t.resultUsd != null ? fmtUsdSigned(t.resultUsd) : V.statusTxt}</div>
         <div className="tnum" style={{ fontSize: 12, color: C.textMuted, fontWeight: 600, marginTop: 2 }}>{V.isOpenSt ? "" : fmtR(V.r)}</div>
       </div>
     </div>
@@ -6217,7 +6237,7 @@ function DayGroups({ list, onOpen }) {
   list.forEach((t) => { const k = new Date(t.entryTime).toLocaleDateString("fr-CA", { timeZone: APP_TZ }); if (idx[k] == null) { idx[k] = groups.length; groups.push({ k, items: [] }); } groups[idx[k]].items.push(t); });
   return <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>{groups.map((g) => { const tot = g.items.filter((t) => t.status !== "open").reduce((a, t) => a + (Number(t.resultUsd) || 0), 0); const d0 = new Date(g.items[0].entryTime); const lab = d0.toLocaleDateString("fr-FR", { timeZone: APP_TZ, weekday: "long", day: "numeric", month: "long", ...(d0.getFullYear() !== new Date().getFullYear() ? { year: "numeric" } : {}) });
     return <div key={g.k}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", padding: "0 4px 7px" }}><span style={{ fontSize: 14, fontWeight: 700, color: C.textSecondary, textTransform: "capitalize" }}>{lab}</span><span className="tnum" style={{ fontSize: 14, fontWeight: 800, color: tot > 0 ? C.teal : tot < 0 ? C.red : C.textMuted }}>{fmtUsdSigned(tot).replace(".00", "")}</span></div>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", padding: "0 4px 7px" }}><span style={{ fontSize: 14, fontWeight: 700, color: C.textSecondary, textTransform: "capitalize" }}>{lab}</span><span className="tnum" style={{ fontSize: 14, fontWeight: 800, color: tot > 0 ? C.teal : tot < 0 ? C.red : C.textMuted }}>{fmtUsdSigned(tot)}</span></div>
       <div className="tc-list">{g.items.map((t, i) => <BrokerTradeCard key={t.id} t={t} onOpen={onOpen} isLast={i === g.items.length - 1} />)}</div>
     </div>; })}</div>;
 }
@@ -8072,7 +8092,7 @@ function SimpleStats({ trades: tradesAll }) {
       {(() => { const now = new Date(); const mk = (off) => { const m0 = new Date(now.getFullYear(), now.getMonth() + off, 1), m1 = new Date(now.getFullYear(), now.getMonth() + off + 1, 1); const l = trades.filter((t) => t.status !== "open" && t.resultR != null && new Date(t.entryTime) >= m0 && new Date(t.entryTime) < m1); const w = l.filter((t) => t.resultR > 0), lo = l.filter((t) => t.resultR < 0); const gw = w.reduce((a, t) => a + (Number(t.resultUsd) || 0), 0), gl = -lo.reduce((a, t) => a + (Number(t.resultUsd) || 0), 0);
           return { lab: m0.toLocaleDateString("fr-FR", { month: "long" }), n: l.length, usd: l.reduce((a, t) => a + (Number(t.resultUsd) || 0), 0), wr: l.length ? w.length / l.length * 100 : null, avg: l.length ? l.reduce((a, t) => a + Number(t.resultR), 0) / l.length : null, pf: gl ? gw / gl : null }; };
         const A = mk(0), B = mk(-1); if (!A.n && !B.n) return null;
-        const rows = [["Résultat", (x) => fmtUsdSigned(x.usd).replace(".00", ""), (x) => x.usd], ["Trades", (x) => String(x.n), null], ["% gagnés", (x) => x.wr == null ? "—" : Math.round(x.wr) + " %", (x) => x.wr], ["R moyen", (x) => x.avg == null ? "—" : fmtR(x.avg), (x) => x.avg], ["Profit factor", (x) => x.pf == null ? "—" : x.pf.toFixed(2), (x) => x.pf]];
+        const rows = [["Résultat", (x) => fmtUsdSigned(x.usd), (x) => x.usd], ["Trades", (x) => String(x.n), null], ["% gagnés", (x) => x.wr == null ? "—" : Math.round(x.wr) + " %", (x) => x.wr], ["R moyen", (x) => x.avg == null ? "—" : fmtR(x.avg), (x) => x.avg], ["Profit factor", (x) => x.pf == null ? "—" : x.pf.toFixed(2), (x) => x.pf]];
         return <div style={card}><H>Ce mois vs mois dernier</H>
           <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1.2fr) minmax(0,1fr) minmax(0,1fr) 64px", padding: "0 16px 6px", fontSize: 12, color: C.textMuted, fontWeight: 700, textTransform: "capitalize" }}><span></span><span style={{ textAlign: "right" }}>{B.lab}</span><span style={{ textAlign: "right" }}>{A.lab}</span><span></span></div>
           {rows.map(([l, f, v]) => { const a = v ? v(A) : null, b = v ? v(B) : null; const up = a != null && b != null ? a > b : null; return <div key={l} className="tnum" style={{ display: "grid", gridTemplateColumns: "minmax(0,1.2fr) minmax(0,1fr) minmax(0,1fr) 64px", alignItems: "center", padding: "10px 16px", borderTop: `1px solid ${C.border}`, fontSize: 14 }}>
@@ -8129,7 +8149,7 @@ function SimpleStats({ trades: tradesAll }) {
                 <div className="grow-y" title={"Pertes " + fmtV(-d.p)} style={{ width: "42%", maxWidth: 26, height: `${(d.p / mx) * 100}%`, minHeight: d.p ? 3 : 0, borderRadius: "5px 5px 0 0", background: C.red }} />
               </div>
               <span style={{ fontSize: 12.5, fontWeight: 700, color: C.textSecondary }}><span className="desktop-only">{d.k}</span><span className="mobile-only">{d.k.slice(0, 3)}</span></span>
-              <span className="tnum" style={{ fontSize: 13, fontWeight: 800, color: d.n ? col(d.net) : C.textMuted, whiteSpace: "nowrap" }}>{d.n ? (useUsd ? fmtUsdSigned(d.net).replace(".00", "") : fmtR(d.net)) : "—"}</span>
+              <span className="tnum" style={{ fontSize: 13, fontWeight: 800, color: d.n ? col(d.net) : C.textMuted, whiteSpace: "nowrap" }}>{d.n ? (useUsd ? fmtUsdSigned(d.net) : fmtR(d.net)) : "—"}</span>
             </div>)}
           </div>); })()}</div>}
 
