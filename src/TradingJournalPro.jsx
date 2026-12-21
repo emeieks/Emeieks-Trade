@@ -1891,6 +1891,7 @@ function BacktestLab0({ onSave, onDelete, appTrades = [], getApp }) {
   }
   function step(n) {
     if (!R.rows) return;
+    if (R.wkPlan && R.setWkEndX) { R.setWkEndX({ ...R.wkPlan, stage: "plan" }); try { R.setPlay && R.setPlay(false); } catch (e) {} return; } /* week-end analysé sur le graphique : Play ouvre le plan de la semaine */
     { const nf = R.trades.find((t) => t.needForm && t.status !== "closed"); if (nf && R.setChk) { R.setChk({ side: nf.side, tr: nf }); try { R.setPlay && R.setPlay(false); } catch (e) {} return; } }
     const end = Math.min(R.rows.length - 1, R.ci + n);
     while (R.ci < end) {
@@ -3287,7 +3288,7 @@ function BacktestLab0({ onSave, onDelete, appTrades = [], getApp }) {
 
       {drawSet >= 0 && R.draws[drawSet] && <TvDrawSettings tab0={R.drawTab} d={R.draws[drawSet]} onClose={() => setDrawSet(-1)} onApply={(v) => { R.draws[drawSet] = v; setDrawSet(-1); R.dirty = 1; rerender(); if (R.minis) R.minis.forEach((m) => m.redraw()); }} />}
       {chkQ && <TvTradePanel strat={(curSess() || {}).strat} items={(cfg.check || {}).on ? (cfg.check || {}).items || [] : []} side={chkQ.side} bias={R.rows ? ((tvWkLoad()[tvIsoWeek(R.rows[R.ci][0]).key] || {}).bias || {})[TV_PAIR] : null} onClose={() => { if (chkQ && chkQ.tr) chkQ.tr.needForm = false; setChkQ(null); }} onGo={(d) => { const q = chkQ; setChkQ(null); if (q.tr) { const t = q.tr; t.needForm = false; if (d.chk && d.chk.of) t.chk = d.chk; if (!d.skipped) { t.form = d; t.pd = [...(t.pd || []), ...((d.pd || []).map((x) => ({ pd: x.pd, tf: x.tf || TV_TFLAB[R.agg.min] })))]; } R.dirty = true; rerender(); return; } order(q.side, { ...q.opt, chk: d.chk || { skip: 1 }, form: d }); }} />}
-      {wkEnd && <TvWeekRecap R={R} wk={wkEnd} onClose={() => setWkEnd(null)} onNext={() => { setWkEnd(null); const fl = tvFlatRun(R.rows, R.ci); step(Math.max(1, fl - R.ci)); }} />}
+      {(R.setWkEndX = setWkEnd) && null}{wkEnd && <TvWeekRecap R={R} wk={wkEnd} onClose={() => setWkEnd(null)} onAnalyse={() => { R.wkPlan = { ...wkEnd, stage: undefined }; setWkEnd(null); setPlaying(false); setMsg("Week-end : analyse tes graphiques. Appuie sur Play (ou Espace) pour remplir ton plan et lancer la semaine."); }} onNext={() => { R.wkPlan = null; setWkEnd(null); const fl = tvFlatRun(R.rows, R.ci); step(Math.max(1, fl - R.ci)); }} />}
       {showSet && <TvSettings years={tradedYears()} onClearAll={() => { clearAll(); setShowSet(false); }} curYear={R.rows ? tvYear(R.rows[R.ci][0]) : undefined} onClearYear={(y) => { clearYear(y); setShowSet(false); }} cfg={cfg} onClose={() => { setShowSet(false); setSetTab(null); }} initTab={setTabQ} onApply={(v) => { setCfg(v); setShowSet(false); setSetTab(null); }} onLive={(v) => setCfg(v)} onImport={() => fileRef.current.click()} onCloseAll={closeAll} onReset={() => { R.trades = []; R.draws = []; rerender(); }} fav={fav} />}
       {showNew && <TvNewSession list={sess.list} cur={sess.cur} onOpen={(id) => { R.snapNow && R.snapNow(true); openSess(id); setShowNew(false); }} onClose={() => setShowNew(false)} onCreate={createSess} onDelete={delSess} />}
       {/* panneau Replay Trading */}
@@ -3722,9 +3723,9 @@ function TvTradePanel({ side, items, bias, onClose, onGo, strat }) {
 }
 
 /* ---------- bilan de la semaine (vendredi soir) + analyse du week-end ---------- */
-function TvWeekRecap({ R, wk, onClose, onNext }) {
+function TvWeekRecap({ R, wk, onClose, onNext, onAnalyse }) {
   const nextKey = tvNextWeekKey(wk.key); const [all, setAll] = useState(() => tvWkLoad()); const cur = all[nextKey] || { bias: {}, note: "" }; const done = all[wk.key] || null;
-  const [pair, setPair] = useState(TV_PAIR); const [stage, setStage] = useState("recap"); const [, tick] = useState(0);
+  const [pair, setPair] = useState(TV_PAIR); const [stage, setStage] = useState(wk.stage || "recap"); const [, tick] = useState(0);
   useEffect(() => { const h = () => tick((x) => x + 1); window.addEventListener("tjp-bt-reviewed", h); return () => window.removeEventListener("tjp-bt-reviewed", h); }, []);
   const save = (f) => setAll((o) => { const n = { ...o, [nextKey]: f({ bias: {}, note: "", ...(o[nextKey] || {}) }) }; tvWkSave(n); return n; });
   const t0 = Date.parse(tvWeekMonday(wk.y, wk.w) + "T00:00:00Z") / 1000 - 6 * 3600, t1 = t0 + 7 * 86400;
@@ -3766,7 +3767,7 @@ function TvWeekRecap({ R, wk, onClose, onNext }) {
             : <div style={{ color: TV.muted, fontSize: 13 }}>Rien d'écrit le week-end dernier pour cette semaine.</div>}
           {done && done.note && <div style={{ marginTop: 8, fontSize: 13, color: TV.muted, whiteSpace: "pre-wrap" }}>{done.note}</div>}
         </div>
-        <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", flexWrap: "wrap" }}><button onClick={onClose} style={btn2}>Rester sur vendredi</button><button onClick={() => setStage("plan")} style={btn1}>Analyser le week-end</button></div>
+        <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", flexWrap: "wrap" }}><button onClick={onClose} style={btn2}>Rester sur vendredi</button><button onClick={() => (onAnalyse ? onAnalyse() : setStage("plan"))} style={btn1}>Analyser le week-end</button></div>
       </div></> : <>
       <div style={{ padding: "20px 22px 16px", background: "#131722", color: "#fff", borderRadius: "12px 12px 0 0" }}>
         <div style={{ fontSize: 12, opacity: 0.65, fontWeight: 600 }}>Week-end</div>
@@ -3777,11 +3778,11 @@ function TvWeekRecap({ R, wk, onClose, onNext }) {
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 10 }}>{Object.keys(TV_SYMS).map((p) => { const has = ((cur.bias || {})[p] && Object.values(cur.bias[p]).some(Boolean)) || ((cur.notes || {})[p] || "").trim(); return <button key={p} onClick={() => setPair(p)} style={{ border: `1px solid ${pair === p ? TV.text : TV.border}`, background: pair === p ? TV.text : "#fff", color: pair === p ? "#fff" : TV.text, borderRadius: 8, padding: "5px 10px", fontSize: 12.5, fontWeight: 600, cursor: "pointer", fontFamily: TV_FONT }}>{p}{has ? " ✓" : ""}</button>; })}</div>
           {(() => { /* annonces économiques de la semaine à venir (NFP, CPI, FOMC), heure de New York */ let L = []; try { L = (R.newsListX ? R.newsListX() : []).filter((x) => x.t >= t1 && x.t < t1 + 7 * 86400).sort((a, b) => a.t - b.t); } catch (e) {}
             const col = { NFP: "#f57c00", CPI: "#0097a7", FOMC: "#c2185b" };
-            return <div style={{ marginBottom: 12, padding: "10px 12px", borderRadius: 10, background: "#fafbfc", border: `1px solid ${TV.border}` }}>
-              <div style={{ fontSize: 12, fontWeight: 700, color: TV.muted, marginBottom: 6 }}>ANNONCES ÉCO DE LA SEMAINE</div>
-              {L.length ? L.map((x, i) => { const d = new Date((x.t + tvNyOff(x.t)) * 1000); return <div key={i} style={{ display: "flex", alignItems: "center", gap: 10, padding: "5px 0", fontSize: 13.5 }}>
-                <span style={{ width: 92, color: TV.muted }}>{["Dim", "Lun", "Mar", "Mer", "Jeu", "Ven", "Sam"][d.getUTCDay()]} {d.getUTCDate()} · {String(d.getUTCHours()).padStart(2, "0")}:{String(d.getUTCMinutes()).padStart(2, "0")}</span>
-                <b style={{ color: col[x.n] || TV.text }}>{x.n}</b><span style={{ color: TV.muted, fontSize: 12.5 }}>{({ NFP: "Emplois US (forte volatilité)", CPI: "Inflation US", FOMC: "Décision de taux de la Fed (14h)" })[x.n] || ""}</span></div>; })
+            return <div style={{ marginBottom: 14, padding: "12px 14px", borderRadius: 12, background: L.length ? "#fff8e1" : "#fafbfc", border: `1.5px solid ${L.length ? "#ffb300" : TV.border}` }}>
+              <div style={{ fontSize: 14, fontWeight: 800, color: L.length ? "#8a5a00" : TV.muted, marginBottom: 8, display: "flex", alignItems: "center", gap: 6 }}>⚠️ Annonces éco à venir cette semaine {L.length > 0 && <span style={{ fontSize: 12, fontWeight: 700, background: "#ffb300", color: "#fff", borderRadius: 999, padding: "1px 8px" }}>{L.length}</span>}</div>
+              {L.length ? L.map((x, i) => { const d = new Date((x.t + tvNyOff(x.t)) * 1000); return <div key={i} style={{ display: "flex", alignItems: "center", gap: 12, padding: "7px 10px", marginTop: 4, fontSize: 14.5, background: "#fff", borderRadius: 9, borderLeft: `4px solid ${col[x.n] || TV.text}` }}>
+                <span style={{ width: 110, fontWeight: 700 }}>{["Dim", "Lun", "Mar", "Mer", "Jeu", "Ven", "Sam"][d.getUTCDay()]} {d.getUTCDate()} · {String(d.getUTCHours()).padStart(2, "0")}:{String(d.getUTCMinutes()).padStart(2, "0")}</span>
+                <b style={{ color: "#fff", background: col[x.n] || TV.text, borderRadius: 6, padding: "2px 9px", fontSize: 13.5 }}>{x.n}</b><span style={{ color: TV.text, fontSize: 13.5 }}>{({ NFP: "Emplois US (forte volatilité)", CPI: "Inflation US", FOMC: "Décision de taux de la Fed (14h)" })[x.n] || ""}</span></div>; })
                 : <div style={{ fontSize: 13, color: TV.muted }}>Aucune grosse annonce (NFP, CPI, FOMC) cette semaine.</div>}
             </div>; })()}
           {TV_BIAS_TF.map((tf) => <div key={tf} style={{ display: "flex", alignItems: "center", gap: 10, padding: "6px 0", borderTop: `1px solid ${TV.hover}` }}><b style={{ width: 34, fontSize: 13 }}>{tf}</b>
@@ -3793,7 +3794,7 @@ function TvWeekRecap({ R, wk, onClose, onNext }) {
           </>; })()}
           <textarea value={cur.note || ""} onChange={(e) => save((x) => ({ ...x, note: e.target.value }))} placeholder="Notes générales (optionnel)" rows={2} style={{ width: "100%", marginTop: 10, border: `1px solid ${TV.border}`, borderRadius: 8, padding: "9px 11px", fontFamily: TV_FONT, fontSize: 13.5, boxSizing: "border-box", resize: "vertical", background: "#fff", color: TV.text }} />
         </div>
-        <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", flexWrap: "wrap" }}><button onClick={() => setStage("recap")} style={btn2}>Retour</button><button onClick={onNext} style={btn1}>Lancer la semaine</button></div>
+        <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", flexWrap: "wrap" }}><button onClick={onClose} style={btn2}>Retour au graphique</button><button onClick={onNext} style={btn1}>Lancer la semaine</button></div>
       </div></>}
     </div>
   </div>;
