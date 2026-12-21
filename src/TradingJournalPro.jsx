@@ -2747,7 +2747,7 @@ function BacktestLab0({ onSave, onDelete, appTrades = [], getApp }) {
   /* ---------- clavier : raccourcis de TradingView ---------- */
   useEffect(() => {
     const k = (e) => {
-      if (e.target.tagName === "SELECT" && (e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === " ")) { e.preventDefault(); e.target.blur(); }
+      if (e.target.tagName === "SELECT" && !e.target.closest("[data-modal]") && (e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === " " || /^[a-z]$/i.test(e.key))) { e.preventDefault(); e.target.blur(); } /* une liste (session, fuseau…) ne garde plus le clavier : R, T, Y… marchent */
       else if (/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
       const key = e.key.toLowerCase(), sel = R.draws[R.sel];
       if ((e.ctrlKey || e.metaKey) && e.shiftKey && key === "s") { e.preventDefault(); R.copyShot && R.copyShot(); return; } /* Ctrl/Cmd+Maj+S : copier l image du graphique */
@@ -2962,7 +2962,7 @@ function BacktestLab0({ onSave, onDelete, appTrades = [], getApp }) {
         {sep}
         {!(curSess() || {}).blind && <TvBtn title="Revenir au début de l'année (2 janvier)" onClick={() => { if (!R.rows) return; const y = tvYear(R.rows[R.ci][0]); goToIndex(tvBsRows(R.rows, Date.UTC(y, 0, 2) / 1000)); setMsg(`Retour au début de ${y}.`); }} style={{ fontSize: 13, fontWeight: 600 }}><Rewind size={15} /></TvBtn>}
         </span>{/* sessions toujours visibles, même en plein écran */}
-        <select value={sess.cur} onChange={(e) => { if (e.target.value === "__new") setShowNew(true); else openSess(e.target.value); }} title="Session de backtest" style={{ border: `1px solid ${TV.border}`, borderRadius: 6, padding: "5px 8px", fontSize: 14, fontWeight: 600, color: TV.text, background: "#fff", maxWidth: topCompact ? 120 : 220, fontFamily: TV_FONT }}>
+        <select value={sess.cur} onChange={(e) => { e.target.blur(); if (e.target.value === "__new") setShowNew(true); else openSess(e.target.value); }} title="Session de backtest" style={{ border: `1px solid ${TV.border}`, borderRadius: 6, padding: "5px 8px", fontSize: 14, fontWeight: 600, color: TV.text, background: "#fff", maxWidth: topCompact ? 120 : 220, fontFamily: TV_FONT }}>
           {sess.list.filter((x) => (x.sym || "EURUSD") === TV_PAIR).map((x) => <option key={x.id} value={x.id}>{x.title}</option>)}
           <option value="__new">+ Nouvelle session…</option>
         </select>
@@ -3687,7 +3687,7 @@ function TvTradePanel({ side, items, bias, onClose, onGo, strat }) {
     onGo(skip ? { skipped: true } : { trend: f.trend, weekly: f.weekly, pd, targets: tg, note: f.note.trim() || null, concepts: extra.map((x) => x.name), dir: auto.dir, chk: items.length ? { ok: f.chk.filter(Boolean).length, of: items.length } : null }); };
   const bTxt = bias ? TV_BIAS_TF.filter((k) => bias[k]).map((k) => `${k} ${bias[k] === "bull" ? "▲" : bias[k] === "bear" ? "▼" : "–"}`).join("  ") : "";
   const allTg = [...new Set([...f.tg, ...autoTg])];
-  return <TvModal title={side > 0 ? "Buy" : "Sell"} onClose={onClose} onOk={() => go(false)} okLabel="Entrer" left={<button onClick={() => go(true)} style={{ border: "none", background: "transparent", color: TV.muted, cursor: "pointer", fontFamily: TV_FONT, fontSize: 13 }}>Passer</button>}>
+  return <TvModal movable="tpanel" title={side > 0 ? "Buy" : "Sell"} onClose={onClose} onOk={() => go(false)} okLabel="Entrer" left={<button onClick={() => go(true)} style={{ border: "none", background: "transparent", color: TV.muted, cursor: "pointer", fontFamily: TV_FONT, fontSize: 13 }}>Passer</button>}>
     <div style={{ flex: 1, padding: "6px 22px 16px", overflow: "auto", width: "100%", boxSizing: "border-box" }}>
       {strat && strat.conds && (() => { const ck = tvStratCheck(strat.conds, pdList); const all = ck.every((x) => x.ok); return <div style={{ marginTop: 10, border: `1px solid ${all ? TV.green : TV.border}`, background: all ? "rgba(8,153,129,0.06)" : "#fafbfc", borderRadius: 8, padding: "10px 12px" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 12.5, fontWeight: 700, color: TV.muted }}><span>STRATÉGIE</span><span style={{ color: all ? TV.green : TV.red }}>{all ? "Respectée" : "Incomplète"}</span></div>
@@ -3848,12 +3848,18 @@ function TvCheck({ items, side, onClose, onGo }) {
     </div>
   </TvModal>;
 }
-function TvModal({ title, children, onClose, onOk, okLabel = "D'accord", left, tall }) {
+function TvModal({ title, children, onClose, onOk, okLabel = "D'accord", left, tall, movable }) {
+  /* fenêtre déplaçable (analyse avant trade) : on la glisse par le titre, le graphique reste visible et utilisable, la position est retenue */
+  const [off, setOff] = useState(() => { if (!movable) return null; try { return JSON.parse(localStorage.getItem("tjp_mv_" + movable)) || { x: 0, y: 0 }; } catch (e) { return { x: 0, y: 0 }; } });
+  const dragH = (e) => { if (!movable || e.target.closest("button")) return; e.preventDefault(); const sx = e.clientX - off.x, sy = e.clientY - off.y; let last = off;
+    const mv = (ev) => { last = { x: Math.max(-window.innerWidth / 2 + 60, Math.min(window.innerWidth / 2 - 60, ev.clientX - sx)), y: Math.max(-window.innerHeight / 2 + 30, Math.min(window.innerHeight / 2 - 30, ev.clientY - sy)) }; setOff(last); };
+    const up = () => { window.removeEventListener("pointermove", mv); window.removeEventListener("pointerup", up); try { localStorage.setItem("tjp_mv_" + movable, JSON.stringify(last)); } catch (er) {} };
+    window.addEventListener("pointermove", mv); window.addEventListener("pointerup", up); };
   return (
-    <div onMouseDown={onClose} style={{ position: "fixed", inset: 0, background: "rgba(19,23,34,0.35)", zIndex: 10000, display: "flex", alignItems: "center", justifyContent: "center", fontFamily: TV_FONT }}>
-      <div onMouseDown={(e) => e.stopPropagation()} style={{ background: "#fff", color: TV.text, borderRadius: 8, boxShadow: "0 10px 40px rgba(0,0,0,0.25)", width: "min(760px, calc(100vw - 24px))", height: tall ? "min(640px, calc(100dvh - 40px))" : undefined, maxHeight: "calc(100dvh - 40px)", display: "flex", flexDirection: "column" }}>
-        <div style={{ display: "flex", alignItems: "center", padding: "16px 20px", borderBottom: `1px solid ${TV.border}` }}>
-          <div style={{ fontSize: 20, fontWeight: 600, flex: 1 }}>{title}</div>
+    <div onMouseDown={movable ? undefined : onClose} style={{ position: "fixed", inset: 0, background: movable ? "transparent" : "rgba(19,23,34,0.35)", pointerEvents: movable ? "none" : undefined, zIndex: 10000, display: "flex", alignItems: "center", justifyContent: "center", fontFamily: TV_FONT }}>
+      <div onMouseDown={(e) => e.stopPropagation()} style={{ pointerEvents: "auto", transform: off ? `translate(${off.x}px, ${off.y}px)` : undefined, background: "#fff", color: TV.text, borderRadius: 8, boxShadow: "0 10px 40px rgba(0,0,0,0.25)", width: "min(760px, calc(100vw - 24px))", height: tall ? "min(640px, calc(100dvh - 40px))" : undefined, maxHeight: "calc(100dvh - 40px)", display: "flex", flexDirection: "column" }}>
+        <div onPointerDown={dragH} style={{ display: "flex", alignItems: "center", padding: "16px 20px", borderBottom: `1px solid ${TV.border}`, cursor: movable ? "grab" : undefined, touchAction: movable ? "none" : undefined, userSelect: movable ? "none" : undefined }}>
+          {movable && <span title="Glisse pour déplacer" style={{ color: TV.muted, marginRight: 10, fontSize: 16, letterSpacing: -2 }}>⋮⋮</span>}<div style={{ fontSize: 20, fontWeight: 600, flex: 1 }}>{title}</div>
           <button onClick={onClose} aria-label="Fermer" style={{ border: "none", background: "transparent", cursor: "pointer", color: TV.muted, padding: 4 }}><X size={20} /></button>
         </div>
         <div style={{ display: "flex", minHeight: 0, flex: 1 }}>{children}</div>
