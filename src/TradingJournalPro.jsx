@@ -15,7 +15,11 @@ import {
   ResponsiveContainer, AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip,
   BarChart, Bar, Cell, ReferenceLine, RadarChart, PolarGrid, PolarAngleAxis, PolarRadiusAxis, Radar, LineChart as RLineChart, Line,
 } from "recharts";
-import { createChart } from "lightweight-charts";
+/* la librairie de graphique (lourde) n'est chargée qu'à l'ouverture du backtest */
+let createChart = null; let lwcP = null;
+const lwcLoad = () => lwcP || (lwcP = import("lightweight-charts").then((m) => { createChart = m.createChart; return m; }));
+function withLwc(Comp) { return function LwcGate(props) { const [ok, setOk] = useState(!!createChart); useEffect(() => { if (!ok) lwcLoad().then(() => setOk(true)); }, []);
+  return ok ? <Comp {...props} /> : <div style={{ minHeight: 200, display: "grid", placeItems: "center", color: "#787b86", fontSize: 13 }}>Chargement du graphique…</div>; }; }
 
 /* ============================================================================
    MOCK DATA & UTILITIES
@@ -1562,7 +1566,8 @@ const tvDur = (s) => { const m = Math.round(s / 60); if (m < 60) return m + " mi
 function tvLoadFav() { try { const v = JSON.parse(localStorage.getItem("tjp_tv_fav2")); if (Array.isArray(v)) return v; } catch (e) {} return TV_FAV_DEFAULT; }
 function tvSaveFav(v) { try { localStorage.setItem("tjp_tv_fav2", JSON.stringify(v)); } catch (e) {} }
 
-function BacktestLab({ onSave, onDelete, appTrades = [], getApp }) {
+const BacktestLab = withLwc(BacktestLab0);
+function BacktestLab0({ onSave, onDelete, appTrades = [], getApp }) {
   const wrapRef = useRef(null), boxRef = useRef(null), ovRef = useRef(null), fileRef = useRef(null), dateRef = useRef(null);
   const R = useRef({ rows: null, ci: 0, agg: null, k: -1, chart: null, series: null, trades: [], draws: [], hist: [], redo: [], tool: "cursor", pend: null, drag: null, mouse: null, off: 0, sel: -1, dragS: null, magnet: false, clip: null }).current;
   if (!R.mutDef) { R.mutDef = true; let d = false; R.mut = 0; Object.defineProperty(R, "dirty", { configurable: true, get: () => d, set: (v) => { d = v; if (v) R.mut++; } }); } /* compteur de changements : la sauvegarde auto saute quand rien n'a bougé */
@@ -4155,7 +4160,8 @@ function TvLegend({ R }) {
 }
 
 /* graphique secondaire synchronisé sur le replay (autre timeframe), comme les dispositions de TradingView */
-function TvMini({ pos, rows, ci, getAgg, min, setMin, trades, tz, cfg, blind, R, onActivate }) {
+const TvMini = withLwc(TvMini0);
+function TvMini0({ pos, rows, ci, getAgg, min, setMin, trades, tz, cfg, blind, R, onActivate }) {
   const box = useRef(null), cv = useRef(null), S = useRef({}).current; S.tz = tz; S.rows = rows; S.R = R; S.min = min; const [, bumpM] = useState(0); S.bump = () => bumpM((x) => x + 1);
   useEffect(() => { if (R.active === S && R.setStepX) R.setStepX(min); }, [min]);
   useEffect(() => { if (S.ch && S.se) { S.ch.applyOptions(tvChartOpts(cfg, true)); S.se.applyOptions(tvSeriesOpts(cfg)); S.redraw && S.redraw(); } }, [cfg]);
@@ -4444,6 +4450,38 @@ function TvPdPicker({ tr, addPd, delPd }) {
    REVUE (semaine / mois) · GALERIE · CARNET — façon Notion, sauvegardés dans les réglages
    ============================================================================ */
 const isoWeek = (d) => { const x = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())); const day = x.getUTCDay() || 7; x.setUTCDate(x.getUTCDate() + 4 - day); const y0 = new Date(Date.UTC(x.getUTCFullYear(), 0, 1)); return [x.getUTCFullYear(), Math.ceil(((x - y0) / 864e5 + 1) / 7)]; };
+/* groupes de stats : n, winrate, R moyen, R total */
+const grpStats = (L, keyFn) => { const m = {}; L.forEach((t) => { const ks = [].concat(keyFn(t) || []); ks.forEach((k) => { if (!k) return; const g = (m[k] = m[k] || { k, n: 0, w: 0, r: 0 }); g.n++; g.r += Number(t.resultR) || 0; if ((t.resultR || 0) > 0.1) g.w++; }); });
+  return Object.values(m).map((g) => ({ ...g, wr: g.w / g.n, avg: g.r / g.n })); };
+const confKey = (t) => { const parts = [...new Set([t.setup, ...(t.tags || [])].filter(Boolean))].sort(); const ses = sessOfT(t); if (ses && ses !== "Hors session") parts.push(ses.replace(" Session", "")); return parts.length >= 2 ? parts.join(" + ") : null; };
+function StatRows({ rows, empty }) { if (!rows.length) return <div style={{ fontSize: 13, color: C.textMuted, padding: "8px 0" }}>{empty}</div>;
+  return <div style={{ display: "flex", flexDirection: "column" }}>{rows.map((g) => <div key={g.k} style={{ display: "flex", alignItems: "center", gap: 10, padding: "9px 0", borderTop: `1px solid ${C.border}` }}>
+    <span style={{ flex: 1, minWidth: 0, fontSize: 13.5, fontWeight: 650 }}>{g.k}</span>
+    <span className="tnum" style={{ fontSize: 12.5, color: C.textMuted, width: 62, textAlign: "right" }}>{g.n} trade{g.n > 1 ? "s" : ""}</span>
+    <span className="tnum" style={{ fontSize: 13, fontWeight: 700, width: 48, textAlign: "right", color: g.wr >= 0.5 ? C.teal : C.red }}>{Math.round(g.wr * 100)}%</span>
+    <span className="tnum" style={{ fontSize: 13, fontWeight: 800, width: 66, textAlign: "right", color: g.avg > 0 ? C.teal : g.avg < 0 ? C.red : C.textMuted }}>{(g.avg >= 0 ? "+" : "") + g.avg.toFixed(2)}R</span></div>)}</div>; }
+/* stats par confluence : setup + tags + session ensemble */
+function ConfluenceStats({ trades }) { const [min, setMin] = useState(2);
+  const L = (trades || []).filter((t) => t.status !== "open");
+  const rows = grpStats(L, confKey).filter((g) => g.n >= min).sort((a, b) => b.avg - a.avg || b.n - a.n);
+  return <Card style={{ padding: 18, marginTop: 16 }}>
+    <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 6 }}><div style={{ flex: 1 }}><div style={{ fontSize: 15, fontWeight: 800 }}>Par confluence</div><div style={{ fontSize: 12.5, color: C.textMuted }}>Setup + tags + session pris ensemble, classés par R moyen</div></div>
+      <select value={min} onChange={(e) => setMin(Number(e.target.value))} style={{ ...inputStyle, width: "auto", padding: "6px 10px" }}>{[1, 2, 3, 5, 10].map((v) => <option key={v} value={v}>{v}+ trades</option>)}</select></div>
+    <div style={{ display: "flex", fontSize: 11, color: C.textMuted, fontWeight: 700, textTransform: "uppercase", letterSpacing: 0.5, padding: "4px 0" }}><span style={{ flex: 1 }}>Combinaison</span><span style={{ width: 62, textAlign: "right" }}>Nb</span><span style={{ width: 48, textAlign: "right" }}>Win</span><span style={{ width: 66, textAlign: "right" }}>R moy.</span></div>
+    <StatRows rows={rows.slice(0, 25)} empty="Pas encore assez de trades avec au moins 2 éléments (setup, tags ou session)." />
+  </Card>; }
+/* résumé automatique de la période (revue) */
+function AutoSummary({ L }) { if (!L.length) return null;
+  const bySet = grpStats(L, (t) => t.setup || (t.tags || [])[0]).filter((g) => g.n >= 1).sort((a, b) => b.avg - a.avg);
+  const bySes = grpStats(L, (t) => sessOfT(t)).sort((a, b) => b.n - a.n);
+  const mist = {}; L.forEach((t) => (t.mistakes || []).forEach((m) => { mist[m] = (mist[m] || 0) + 1; })); const topM = Object.entries(mist).sort((a, b) => b[1] - a[1]).slice(0, 3);
+  const disc = L.map((t) => Number((t.reflection && t.reflection.discipline) ?? t.discipline)).filter((x) => isFinite(x) && x > 0); const dAvg = disc.length ? disc.reduce((a, b) => a + b, 0) / disc.length : null;
+  const box = { background: C.card, border: `1px solid ${C.border}`, borderRadius: 12, padding: "14px 16px" }; const h = { fontSize: 12, color: C.textMuted, fontWeight: 700, marginBottom: 8 };
+  return <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 12, marginBottom: 16 }}>
+    <div style={box}><div style={h}>Meilleur / pire setup</div>{bySet.length ? <><div style={{ fontSize: 14, fontWeight: 700, color: C.teal }}>▲ {bySet[0].k} · {(bySet[0].avg >= 0 ? "+" : "") + bySet[0].avg.toFixed(2)}R</div>{bySet.length > 1 && <div style={{ fontSize: 14, fontWeight: 700, color: C.red, marginTop: 4 }}>▼ {bySet[bySet.length - 1].k} · {bySet[bySet.length - 1].avg.toFixed(2)}R</div>}</> : <span style={{ color: C.textMuted, fontSize: 13 }}>Aucun setup noté</span>}</div>
+    <div style={box}><div style={h}>Winrate par session</div>{bySes.map((g) => <div key={g.k} style={{ display: "flex", fontSize: 13.5, padding: "2px 0" }}><span style={{ flex: 1 }}>{g.k.replace(" Session", "")}</span><b className="tnum" style={{ color: g.wr >= 0.5 ? C.teal : C.red }}>{Math.round(g.wr * 100)}%</b><span className="tnum" style={{ color: C.textMuted, width: 46, textAlign: "right" }}>{g.n}</span></div>)}</div>
+    <div style={box}><div style={h}>Erreurs les plus fréquentes</div>{topM.length ? topM.map(([m, n]) => <div key={m} style={{ display: "flex", fontSize: 13.5, padding: "2px 0" }}><span style={{ flex: 1 }}>{m}</span><b className="tnum">×{n}</b></div>) : <span style={{ color: C.teal, fontSize: 13.5, fontWeight: 700 }}>Aucune erreur notée 👌</span>}{dAvg != null && <div style={{ marginTop: 8, fontSize: 13, color: C.textMuted }}>Discipline moyenne : <b style={{ color: C.text }}>{dAvg.toFixed(1)}/10</b></div>}</div>
+  </div>; }
 function ReviewPage({ trades, settings, setSettings }) {
   const [mode, setMode] = useState("week"); const [off, setOff] = useState(0);
   const [base] = useState(() => { const ds = (trades || []).filter((t) => t.accountId !== "__backtest__").map((t) => new Date(t.entryTime)).filter((d) => !isNaN(d)); const l = ds.length ? new Date(Math.max(...ds)) : new Date(); return l > new Date() ? new Date() : l; }); let start, end, key, label;
@@ -4473,6 +4511,7 @@ function ReviewPage({ trades, settings, setSettings }) {
     <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 10, marginBottom: 20 }}>
       {tile("Meilleur trade", best ? `${best.pair} ${fmtR(best.resultR || 0)}` : "—", C.teal)}{tile("Pire trade", worst && worst !== best ? `${worst.pair} ${fmtR(worst.resultR || 0)}` : "—", worst && worst !== best && (worst.resultR || 0) >= 0 ? C.teal : C.red)}{tile("Tag le plus fréquent", topTag ? `${topTag[0]} (${topTag[1]})` : "—")}
     </div>
+    <AutoSummary L={L} />
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
       <div><div style={{ fontSize: 14, fontWeight: 700, marginBottom: 8 }}>Discipline</div><div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>{[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => <button key={n} onClick={() => save({ score: n })} style={{ width: 40, height: 40, borderRadius: 10, border: `1.5px solid ${draft.score === n ? C.purple : C.border}`, background: draft.score === n ? C.purpleDim : "transparent", color: draft.score === n ? C.purpleBright : C.textSecondary, fontWeight: 800, fontSize: 14, cursor: "pointer", fontFamily: "inherit" }}>{n}</button>)}</div></div>
       {Q.map(([k, q]) => <label key={k}><div style={{ fontSize: 14, fontWeight: 700, marginBottom: 8 }}>{q}</div><textarea value={draft[k] || ""} onChange={(e) => setDraft({ ...draft, [k]: e.target.value })} onBlur={(e) => save({ [k]: e.target.value })} style={ta} /></label>)}
@@ -4490,7 +4529,7 @@ function TradeCaseCard({ t, onOpen }) {
   const pill = { position: "absolute", top: 10, display: "inline-flex", alignItems: "center", gap: 5, padding: "4px 9px", borderRadius: 999, fontSize: 11.5, fontWeight: 800, background: "rgba(19,23,34,.82)", color: "#fff", backdropFilter: "blur(6px)" };
   return <button onClick={() => onOpen(t.id)} className="tcase" style={{ padding: 0, textAlign: "left", border: `1px solid ${C.border}`, borderRadius: 16, overflow: "hidden", background: C.card, color: C.text, cursor: "pointer", fontFamily: "inherit", display: "flex", flexDirection: "column" }}>
     <div style={{ position: "relative", aspectRatio: "16 / 10", background: "#fff", overflow: "hidden" }}>
-      {img ? <img loading="lazy" decoding="async" src={img} alt="" style={{ width: "100%", height: "100%", objectFit: "cover", objectPosition: "center", display: "block", imageRendering: "auto" }} /> : <div style={{ height: "100%", display: "grid", placeItems: "center", color: C.textMuted, fontSize: 12.5, background: C.bg }}>Pas de photo</div>}
+      {img ? <ShotThumb src={img} style={{ width: "100%", height: "100%", objectFit: "cover", objectPosition: "center", display: "block" }} /> : <div style={{ height: "100%", display: "grid", placeItems: "center", color: C.textMuted, fontSize: 12.5, background: C.bg }}>Pas de photo</div>}
       <span style={{ ...pill, left: 10 }}><i style={{ width: 7, height: 7, borderRadius: 9, background: col }} />{lb}</span>
       {shots.length > 0 && <span style={{ ...pill, right: 10 }}><ImageIcon size={12} />{shots.length}</span>}
     </div>
@@ -8117,7 +8156,7 @@ function SimpleStats({ trades: tradesAll }) {
    CALENDAR
    ============================================================================ */
 
-function TradingCalendar({ trades, onSelectDay }) {
+function TradingCalendar({ trades, onSelectDay, onOpenTrade }) {
   /* s'ouvre sur le mois du dernier trade quand il est vieux (backtest en 2011, par exemple) */
   const [cursor, setCursor] = useState(() => { const last = (trades || []).map((t) => new Date(t.entryTime)).filter((d) => !isNaN(d)).sort((a, b) => b - a)[0]; return last && last < new Date(new Date().getFullYear(), new Date().getMonth(), 1) ? new Date(last.getFullYear(), last.getMonth(), 1) : new Date(); });
   const [selectedDay, setSelectedDay] = useState(null);
@@ -8220,7 +8259,7 @@ function TradingCalendar({ trades, onSelectDay }) {
 
         {/* Panneau détail du jour sélectionné */}
         {selectedDay && selectedData ? (
-          <Card style={{ padding: 18, flex: "1 1 260px", minWidth: 240 }}>
+          <Card style={{ padding: 18, flex: "1 1 320px", minWidth: 260 }}>
             <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 4, textTransform: "capitalize" }}>
               {selectedDay.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" })}
             </div>
@@ -8235,22 +8274,7 @@ function TradingCalendar({ trades, onSelectDay }) {
               </div>
             </div>
             <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-              {selectedData.trades.map((t) => (
-                <div key={t.id} style={{ padding: "9px 12px", background: C.bg, borderRadius: 8, border: `1px solid ${C.border}` }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                    <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                      <span style={{ fontWeight: 700, fontSize: 13 }}>{t.pair}</span>
-                      <DirBadge direction={t.direction} />
-                    </div>
-                    <span className="tnum" style={{ fontWeight: 700, fontSize: 12.5, color: (t.resultUsd || 0) >= 0 ? C.teal : C.red }}>{fmtUsdSigned(t.resultUsd)}</span>
-                  </div>
-                  {t.tags?.length > 0 && (
-                    <div style={{ display: "flex", gap: 4, flexWrap: "wrap", marginTop: 5 }}>
-                      {t.tags.slice(0, 3).map((tag) => <TagBadge key={tag} name={tag} size="sm" />)}
-                    </div>
-                  )}
-                </div>
-              ))}
+              {selectedData.trades.map((t) => <TradeCaseCard key={t.id} t={t} onOpen={(id) => onOpenTrade && onOpenTrade(id)} />)}
             </div>
           </Card>
         ) : null
@@ -10810,7 +10834,7 @@ function PhotoZoom() {
       const im = e.target.tagName === "IMG" ? e.target : null; if (!im) return;
       const r = im.getBoundingClientRect(); if (r.width < 90 || r.height < 60) return;   // logos, drapeaux, icônes : ignorés
       if (im.closest("button") && !im.closest("[data-zoom]")) { /* image dans un bouton : on agrandit quand même si c'est une capture */ if (!isShot(im.currentSrc || im.src)) return; }
-      e.preventDefault(); e.stopPropagation(); setZ(1); setSrc(im.currentSrc || im.src);
+      e.preventDefault(); e.stopPropagation(); setZ(1); setSrc((im.dataset.full || im.currentSrc || im.src).replace(/\.t\.webp$/, "")); /* toujours la photo d'origine en pleine qualité, jamais la miniature */
     };
     document.addEventListener("click", h, true); return () => document.removeEventListener("click", h, true);
   }, []);
@@ -10835,6 +10859,18 @@ async function shrinkImage(file, maxW = 3200, q = 0.92) { /* photos nettes : ori
     return new File([b], "shot.webp", { type: "image/webp" });
   } catch { return file; }
 }
+/* miniature légère (cases / galerie) : même nom + ".t.webp". La photo d'origine reste intacte pour l'agrandissement. */
+const SHOT_PUB = "/storage/v1/object/public/trade-screenshots/";
+const thumbOf = (u) => (u && u.includes(SHOT_PUB) && !u.endsWith(".t.webp") ? u + ".t.webp" : u);
+async function makeThumbBlob(img, w = 720) { const k = Math.min(1, w / img.naturalWidth); const cv = document.createElement("canvas"); cv.width = Math.round(img.naturalWidth * k); cv.height = Math.round(img.naturalHeight * k);
+  const g = cv.getContext("2d"); g.imageSmoothingQuality = "high"; g.drawImage(img, 0, 0, cv.width, cv.height); return await new Promise((r) => cv.toBlob(r, "image/webp", 0.82)); }
+async function putThumb(name, blob) { if (!blob) return; try { await fetch(`${SUPABASE_URL}/storage/v1/object/trade-screenshots/${name}.t.webp`, { method: "POST", headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}`, "Content-Type": "image/webp", "x-upsert": "true" }, body: blob }); } catch (e) {} }
+const thumbTried = new Set();
+/* image de case : miniature si elle existe, sinon l'original (et on crée la miniature pour la prochaine fois) */
+function ShotThumb({ src, style }) { const [u, setU] = useState(() => thumbOf(src)); useEffect(() => setU(thumbOf(src)), [src]);
+  const fb = u !== src; return <img loading="lazy" decoding="async" src={u} crossOrigin={src && src.includes(SHOT_PUB) ? "anonymous" : undefined} alt="" data-full={src} style={style}
+    onError={() => { if (fb) setU(src); }}
+    onLoad={(e) => { if (fb || !src || !src.includes(SHOT_PUB) || thumbTried.has(src)) return; thumbTried.add(src); const im = e.currentTarget; if (im.naturalWidth < 900) return; makeThumbBlob(im).then((b) => putThumb(src.split(SHOT_PUB)[1], b)).catch(() => {}); }} />; }
 async function uploadToStorage(file0) {
   const file = (file0 && file0.type && file0.type.startsWith("image/") && file0.type !== "image/gif") ? await shrinkImage(file0) : file0;   // toutes les photos (trades + backtest) sont compressées
   const ext = file.name ? file.name.split(".").pop() : "jpg";
@@ -10853,6 +10889,7 @@ async function uploadToStorage(file0) {
     const err = await res.text();
     throw new Error("Upload Storage échoué : " + err);
   }
+  if (file.type && file.type.startsWith("image/") && file.type !== "image/gif") { try { const url = URL.createObjectURL(file); const img = await new Promise((r, j) => { const i = new Image(); i.onload = () => r(i); i.onerror = j; i.src = url; }); putThumb(filename, await makeThumbBlob(img)); URL.revokeObjectURL(url); } catch (e) {} }
   return `${SUPABASE_URL}/storage/v1/object/public/trade-screenshots/${filename}`;
 }
 
@@ -12638,7 +12675,7 @@ export default function TradingJournalApp() {
                 <TradeFormV2 initial={editingTrade} setupOptions={setupOptions} appSettings={{ ...appSettings, accountBalance: currentBalance, activeAccountName: activeAccount?.name, activeAccountColor: activeAccount?.type === "real" ? C.teal : activeAccount?.type === "challenge" ? C.amber : C.purple }} onCancel={() => setView(editingTrade ? "tradeDetail" : "trades")} onSave={saveTrade} trades={accountTrades} />
               )}
               <GroupTabs view={view} setView={setView} />
-              {view === "stats" && <SimpleStats trades={accountTrades} />}
+              {view === "stats" && <><SimpleStats trades={accountTrades} /><div style={{ maxWidth: 860, margin: "0 auto" }}><ConfluenceStats trades={accountTrades} /></div></>}
               {view === "rejoues" && <div className="fade-in" style={{ maxWidth: 1000, margin: "0 auto" }}><PageHeader title="Trades rejoués" /><ReplayedCard trades={accountTrades} /></div>}
               {view === "tags" && <TagsPage trades={accountTrades} />}
               {view === "erreurs" && <ErrorReview trades={accountTrades} onPatch={patchTrade} />}
@@ -12652,7 +12689,7 @@ export default function TradingJournalApp() {
               {view === "coach" && <AiCoach trades={accountTrades} />}
               {view === "ressources" && <RessourcesICT />}
               {view === "settings" && <SettingsPage trades={trades} onImport={importTrades} onOpenBacktest={() => setView("backtest")} settings={appSettings} setSettings={saveSettings} accounts={accounts} activeAccountId={activeAccountId} onSaveAccounts={saveAccounts} onSwitchAccount={switchAccount} />}
-              {view === "calendar" && <><TradingCalendar trades={accountTrades} onSelectDay={() => {}} /><EcoCalendar /></>}
+              {view === "calendar" && <><TradingCalendar trades={accountTrades} onSelectDay={() => {}} onOpenTrade={openTradeDetail} /><EcoCalendar /></>}
             </div>
           )}
         </main>
