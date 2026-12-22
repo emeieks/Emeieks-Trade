@@ -1642,7 +1642,6 @@ function BacktestLab0({ onSave, onDelete, appTrades = [], getApp }) {
   const [tool, setToolS] = useState("cursor");
   const [playing, setPlaying] = useState(false); R.setPlay = setPlaying;
   R.playingNow = playing; /* pendant la lecture, les photos attendent la pause (pas de saccade) */
-  useEffect(() => { if (playing || !R.shotWait || !R.shotWait.length) return; const L = R.shotWait; R.shotWait = []; const t = setTimeout(() => L.forEach((tr) => R.autoShot && R.autoShot(tr)), 300); return () => clearTimeout(t); }, [playing]);
   const [spd, setSpd] = useState(1);
   const [stepTf, setStepTf] = useState(15); R.setStepX = (m) => setStepTf(Math.min(m, 1440));
   /* changer de timeframe adapte aussi le pas du replay (à côté de 1x) */
@@ -1715,8 +1714,12 @@ function BacktestLab0({ onSave, onDelete, appTrades = [], getApp }) {
       R.shotRange = [lo - pad, hi + pad]; R.series.applyOptions({ autoscaleInfoProvider: asProv });
       undo.push(() => { R.shotRange = null; R.chart.timeScale().applyOptions({}); }); } catch (e) {} return () => undo.reverse().forEach((f) => { try { f(); } catch (e) {} }); };
   /* une photo à la fois : deux trades fermés sur la même bougie ne se mélangent plus (cadrage, zoom) */
-  const autoShot = R.autoShot = (tr) => { if (R.shotBusy) { (R.shotNext = R.shotNext || []).push(tr); return; } autoShot1(tr); };
-  const autoShot1 = (tr) => { if (R.playingNow) { (R.shotWait = R.shotWait || []).push(tr); return; } R.shotBusy = true; const prev = R.selTr, hid0 = R.hidden; R.hidden = false; R.selTr = tr; R.shotMode = true; /* dessins toujours sur la photo */ R.dirty = true;
+  /* la photo n'interrompt jamais le backtest : elle attend 1,5 s sans aucun geste ; si tu reprends pendant la photo, elle s'annule tout de suite et se refera plus tard */
+  const act = R.act = () => { R.lastAct = performance.now(); if (R.shotCancel) R.shotCancel(); };
+  const autoShot = R.autoShot = (tr) => { const J = (R.shotJobs = R.shotJobs || []); if (!J.includes(tr)) J.push(tr); };
+  R.shotPump = () => { const J = R.shotJobs; if (!J || !J.length || R.shotBusy || R.playingNow || R.drag || R.dragS || R.pend || R.selBar || document.hidden || !R.chart || !R.rows || !boxRef.current || !boxRef.current.clientWidth) return; if (performance.now() - (R.lastAct || 0) < 1500) return;
+    const now = R.rows[R.ci][0], k = J.findIndex((t) => (!t.pair || t.pair === TV_PAIR) && (t.closeT || 0) <= now); if (k < 0) return; autoShot1(J.splice(k, 1)[0]); };
+  const autoShot1 = (tr) => { R.shotBusy = true; const prev = R.selTr, hid0 = R.hidden; R.hidden = false; R.selTr = tr; R.shotMode = true; /* dessins toujours sur la photo */ R.dirty = true;
     /* le graphique ne bouge plus à l'écran : on fige l'image actuelle par-dessus pendant le cadrage de la photo */
     let cover = null; try { const box = boxRef.current, cv = R.chart.takeScreenshot(), ov = ovRef.current; cover = document.createElement("canvas"); cover.width = box.clientWidth; cover.height = box.clientHeight; /* taille écran (pas ×3) : peu de mémoire sur iPhone */ const g = cover.getContext("2d"); g.drawImage(cv, 0, 0, cover.width, cover.height); if (ov && ov.width) g.drawImage(ov, 0, 0, cover.width, cover.height); cv.width = 0; Object.assign(cover.style, { position: "absolute", left: 0, top: 0, width: box.clientWidth + "px", height: box.clientHeight + "px", zIndex: 30, pointerEvents: "none" }); box.appendChild(cover); } catch (e) { cover = null; }
     const lr0 = (() => { try { return R.chart.timeScale().getVisibleLogicalRange(); } catch (e) { return null; } })();
@@ -1728,7 +1731,8 @@ function BacktestLab0({ onSave, onDelete, appTrades = [], getApp }) {
     let done = false; const killCover = setTimeout(() => { if (!done) { done = true; try { R.shotMode = false; unframe(); if (lr0) R.chart.timeScale().setVisibleLogicalRange(lr0); } catch (e) {} } try { if (cover) { cover.remove(); cover.width = 0; } } catch (e) {} R.dirty = true; }, 3500); /* sécurité : jamais de graphique figé si la photo bloque */
     const unfreeze = () => { try { if (lr0) R.chart.timeScale().setVisibleLogicalRange(lr0); backY(); } catch (e) {} requestAnimationFrame(() => requestAnimationFrame(() => { try { if (cover) { cover.remove(); cover.width = 0; } } catch (e) {} })); };
     let rel = false; const release = () => { if (rel) return; rel = true; if (R.shotCap === release) R.shotCap = null; R.shotMode = false; R.hidden = hid0; if (!done) { done = true; unframe(); } unfreeze(); clearTimeout(killCover); R.dirty = true; if (R.selTr === tr) R.selTr = prev; }; R.shotCap = release; /* rendu dès que l'image est prise, avant l'encodage */
-    setTimeout(async () => { try { const tmo = (pr) => Promise.race([pr, new Promise((_, j) => setTimeout(() => j(new Error("délai")), 4000))]); let r0; try { r0 = await tmo(shotBlob(true)); } catch (e1) { await new Promise((r) => setTimeout(r, 400)); R.shotQ = null; r0 = await tmo(shotBlob(true)); } /* 2e essai si la mémoire manque (iPhone) */ let { blob, name } = r0; name = name.replace(/\.png$/, ".jpg"); setTimeout(() => window.dispatchEvent(new CustomEvent("tjp-trade-shot", { detail: { id: tr.appId, slot: "after", blob, name } })), 1500); } catch (e) {} release(); try { if (lr0 && !touched && R.ci === ci0) R.chart.timeScale().setVisibleLogicalRange(lr0); } catch (e) {} evs.forEach((n) => bx0 && bx0.removeEventListener(n, onT, { capture: true })); R.dirty = true; R.shotBusy = false; const nx = (R.shotNext || []).shift(); if (nx) setTimeout(() => autoShot(nx), 60); }, 260); };
+    let cancelled = false; const cancel = () => { if (rel) return; cancelled = true; release(); try { if (cover) { cover.remove(); cover.width = 0; } } catch (e) {} }; R.shotCancel = cancel;
+    setTimeout(async () => { try { const tmo = (pr) => Promise.race([pr, new Promise((_, j) => setTimeout(() => j(new Error("délai")), 4000))]); let r0; try { r0 = await tmo(shotBlob(true)); } catch (e1) { await new Promise((r) => setTimeout(r, 400)); R.shotQ = null; r0 = await tmo(shotBlob(true)); } /* 2e essai si la mémoire manque (iPhone) */ let { blob, name } = r0; name = name.replace(/\.png$/, ".jpg"); if (!cancelled) setTimeout(() => window.dispatchEvent(new CustomEvent("tjp-trade-shot", { detail: { id: tr.appId, slot: "after", blob, name } })), 1500); } catch (e) {} release(); try { if (lr0 && !touched && R.ci === ci0) R.chart.timeScale().setVisibleLogicalRange(lr0); } catch (e) {} evs.forEach((n) => bx0 && bx0.removeEventListener(n, onT, { capture: true })); R.dirty = true; if (R.shotCancel === cancel) R.shotCancel = null; R.shotBusy = false; if (cancelled) autoShot(tr); }, 260); };
   /* copier l'image du graphique (à coller dans Discord, notes, etc.) — l'élément du presse-papier est créé tout de suite pour Safari / iPad */
   const copyShot = () => { setCamM(false); try { const pr = shotBlob().then((x) => x.blob.type === "image/png" ? x.blob : new Blob([x.blob], { type: "image/png" }));
       navigator.clipboard.write([new ClipboardItem({ "image/png": pr })]).then(() => setMsg("Image copiée : colle-la où tu veux (Ctrl/Cmd + V).")).catch(() => setMsg("Copie impossible dans ce navigateur : utilise Télécharger.")); } catch (e) { setMsg("Copie impossible dans ce navigateur : utilise Télécharger."); } };
@@ -1765,6 +1769,13 @@ function BacktestLab0({ onSave, onDelete, appTrades = [], getApp }) {
   useEffect(() => { const t = setTimeout(() => { try { if (!R.rows || R.demo) return; const app = (getApp ? getApp() : appTrades) || [];
     [...(R.archive || []), ...(R.trades || [])].forEach((tr) => { if (tr.status !== "closed" || !tr.appId) return; const a = app.find((x) => x.id === tr.appId); if (!a || ((a.rules || {}).alt || {}).v === 6) return; const alt = altOf(tr); if (alt) window.dispatchEvent(new CustomEvent("tjp-patch-trade", { detail: { id: a.id, patch: { rules: { ...(a.rules || {}), alt } } } })); });
     } catch (e) {} }, 6000); return () => clearTimeout(t); }, [sess.cur]);
+  /* réparation : anciens trades fermés dont le SL avait été éloigné après l'ouverture (R trop grand) : R recalculé sur le vrai SL */
+  useEffect(() => { const t = setTimeout(() => { try { if (!R.rows || R.demo) return; const app = (getApp ? getApp() : appTrades) || []; let n = 0;
+    [...(R.archive || []), ...(R.trades || [])].forEach((tr) => { if (tr.status !== "closed" || tr.real || tr.sim || tr.slOff || tr.sl0 == null || tr.exit == null) return; const d0 = Math.abs(tr.entry - tr.sl0);
+      const c = [tr.sl, tr.beSl].filter((x) => x != null && (tr.entry - x) * tr.side > 0), w = c.sort((a, b) => Math.abs(tr.entry - b) - Math.abs(tr.entry - a))[0]; if (w == null || !d0 || Math.abs(tr.entry - w) <= d0 * 1.03) return;
+      tr.sl0 = w; const d = Math.abs(tr.entry - w); tr.r = ((tr.exit - tr.entry) * tr.side) / d; if (tr.risk) tr.risk = tr.risk * (d / d0); n++;
+      const a = tr.appId && app.find((x) => x.id === tr.appId); if (a) window.dispatchEvent(new CustomEvent("tjp-patch-trade", { detail: { id: a.id, patch: { resultR: tvIsBE(tr) ? 0 : +tr.r.toFixed(2), stopLoss: +w.toFixed(5), ...(a.riskUsd != null && tr.risk ? { riskUsd: +tr.risk.toFixed(2) } : {}), rules: { ...(a.rules || {}), alt: altOf(tr) } } } })); });
+    if (n) { R.dirty = true; rerender(); } } catch (e) {} }, 3000); return () => clearTimeout(t); }, [sess.cur]);
   /* réparation : trades du backtest dont l'année avait été changée par erreur (2011 → 2022 / 2026) : on renvoie la vraie date du replay */
   useEffect(() => { const t = setTimeout(() => { try { const k = "tjp_bt_resave2_" + ((curSess() || {}).id || ""); if (localStorage.getItem(k) || !R.saveApp) return; [...(R.archive || []), ...(R.trades || [])].forEach((tr) => { if (tr.status === "closed" && tr.appId && tr.openT && tr.closeT) window.dispatchEvent(new CustomEvent("tjp-patch-trade", { detail: { id: tr.appId, patch: { entryTime: new Date(tr.openT * 1000).toISOString(), exitTime: new Date(tr.closeT * 1000).toISOString() } } })); }); localStorage.setItem(k, "1"); } catch (e) {} }, 4000); return () => clearTimeout(t); }, [sess.cur]);
   const [ctx, setCtx] = useState(null);
@@ -1832,7 +1843,8 @@ function BacktestLab0({ onSave, onDelete, appTrades = [], getApp }) {
     /* échelle de prix glissée / zoomée : aucun événement côté graphique, on surveille donc l'échelle à chaque image (très léger) */
     const viewSig = () => { try { const vr = ch.timeScale().getVisibleLogicalRange(); return se.coordinateToPrice(0) + "|" + se.coordinateToPrice(400) + "|" + (vr ? vr.from + "," + vr.to : ""); } catch (e) { return ""; } };
     R.dirty = true; let raf; const loop = () => { if (R.histTick) R.histTick(); const vs = viewSig(); if (vs !== R.vSig) { R.vSig = vs; R.dirty = true; } if (R.dirty) { R.dirty = false; R.after = 1; drawOverlay(); } else if (R.after > 0) { R.after--; drawOverlay(); } raf = requestAnimationFrame(loop); }; loop();
-  return () => { cancelAnimationFrame(raf); ro.disconnect(); ch.remove(); R.chart = null; };
+  const pump = setInterval(() => { try { R.shotPump && R.shotPump(); } catch (e) {} }, 400), bxA = boxRef.current, onA = () => R.act && R.act(), evA = ["pointerdown", "touchstart", "wheel"]; evA.forEach((n) => bxA.addEventListener(n, onA, { capture: true, passive: true })); window.addEventListener("keydown", onA, true);
+  return () => { clearInterval(pump); evA.forEach((n) => bxA.removeEventListener(n, onA, { capture: true })); window.removeEventListener("keydown", onA, true); cancelAnimationFrame(raf); ro.disconnect(); ch.remove(); R.chart = null; };
   }, []);
 
   useEffect(() => { R.dirty = true; }, [cfg]);
@@ -1847,9 +1859,9 @@ function BacktestLab0({ onSave, onDelete, appTrades = [], getApp }) {
   const snapSess = (v) => ({ ...v, list: v.list.map((x) => (x.id === v.cur ? { ...x, ci: R.ci, ciT: R.rows ? R.rows[R.ci][0] : x.ciT, tf: R.tfCur || tf, draws: R.draws, trades: R.trades, years: R.years || [], seq: R.seq || 0, archive: R.archive || [], prop: R.prop || x.prop || null } : x)) });
   /* annuler / rétablir : chaque état des dessins est retenu (ajout, déplacement, taille, couleur, suppression), une fois le geste terminé */
   /* positions : SL, TP, prix d'un ordre en attente, BE. Seulement les changements faits à la main (bougie inchangée), jamais ceux du replay */
-  const posVals = (t) => [t.sl, t.tp, t.status === "pending" ? t.entry : null, !!t.slOff, !!t.tpOff, !!t.beDone];
+  const posVals = (t) => [t.sl, t.tp, t.status === "pending" ? t.entry : null, !!t.slOff, !!t.tpOff, !!t.beDone, t.sl0 ?? null, t.lots, t.risk ?? null];
   const posMap = () => { const o = {}; for (const t of R.trades) if ((t.status === "open" || t.status === "pending") && !t.bot) o[t.id] = JSON.stringify(posVals(t)); return o; };
-  const posSet = (o) => { const back = {}; let n = 0; for (const id of Object.keys(o)) { const t = R.trades.find((x) => String(x.id) === id && (x.status === "open" || x.status === "pending")); if (!t) continue; back[id] = JSON.stringify(posVals(t)); const v = JSON.parse(o[id]); t.sl = v[0]; t.tp = v[1]; if (t.status === "pending" && v[2] != null) t.entry = v[2]; t.slOff = v[3]; t.tpOff = v[4]; t.beDone = v[5]; n++; } return n ? back : null; };
+  const posSet = (o) => { const back = {}; let n = 0; for (const id of Object.keys(o)) { const t = R.trades.find((x) => String(x.id) === id && (x.status === "open" || x.status === "pending")); if (!t) continue; back[id] = JSON.stringify(posVals(t)); const v = JSON.parse(o[id]); t.sl = v[0]; t.tp = v[1]; if (t.status === "pending" && v[2] != null) t.entry = v[2]; t.slOff = v[3]; t.tpOff = v[4]; t.beDone = v[5]; if (v[6] != null) t.sl0 = v[6]; if (v[7] != null) t.lots = v[7]; if (v[8] != null) t.risk = v[8]; n++; } return n ? back : null; };
   R.histTick = (flush) => {
     if (R.histReset) { R.histReset = false; R.hist = []; R.histR = []; R.hCur = R.hCand = JSON.stringify(R.draws); R.hMut = R.mut; R.hPos = posMap(); R.hPosCi = R.ci; return; }
     const now = performance.now(); if (R.pend || R.dragS || R.drag) return;
@@ -1951,6 +1963,7 @@ function BacktestLab0({ onSave, onDelete, appTrades = [], getApp }) {
         if (hit) { tr.status = "open"; tr.openT = t; } else continue;
       }
       if (tr.status !== "open") continue;
+      if (!tr.real && !tr.slOff && (tr.entry - tr.sl) * tr.side > 0) { const w = Math.abs(tr.entry - tr.sl); if (w > Math.abs(tr.entry - (tr.sl0 ?? tr.sl)) + TV_PIP * 0.05) { tr.sl0 = tr.sl; tr.risk = (w / TV_PIP) * TV_PIPVAL * tr.lots; } } /* SL éloigné : le risque réel a grandi, 1R aussi */
       const lo = tr.side > 0 ? l : l + sp, hi = tr.side > 0 ? h : h + sp;
       /* BE automatique : quand le prix a fait 50 % du chemin vers le TP, le SL passe à l'entrée */
       if ((R.cfg.autoBE || tr.real) && !tr.tpOff && !tr.slOff && !tr.noBE && !tr.beDone && tr.sl !== tr.entry) { const lvl = tr.entry + (tr.tp - tr.entry) * ((tr.real ? 50 : R.cfg.autoBEpct) || 50) / 100; if (tr.side > 0 ? hi >= lvl : lo <= lvl) { if (tr.sl0 == null) tr.sl0 = tr.sl; tr.beSl = tr.sl; tr.beT = t; tr.sl = tr.entry; tr.beDone = true; tr.beAuto = true; continue; } }
@@ -1997,7 +2010,7 @@ function BacktestLab0({ onSave, onDelete, appTrades = [], getApp }) {
     return false;
   }
   function step(n) {
-    if (!R.rows) return;
+    if (!R.rows) return; act();
     if (R.wkPlan && R.setWkEndX) { R.setWkEndX({ ...R.wkPlan, stage: "plan" }); try { R.setPlay && R.setPlay(false); } catch (e) {} return; } /* week-end analysé sur le graphique : Play ouvre le plan de la semaine */
     { const nf = R.trades.find((t) => t.needForm && t.status !== "closed"); if (nf && R.setChk) { R.setChk({ side: nf.side, tr: nf }); try { R.setPlay && R.setPlay(false); } catch (e) {} return; } }
     const end = Math.min(R.rows.length - 1, R.ci + n);
@@ -2107,7 +2120,7 @@ function BacktestLab0({ onSave, onDelete, appTrades = [], getApp }) {
     fn(); if (!lr) return; const back = () => { try { ts.setVisibleLogicalRange(lr); } catch (e) {} };
     try { if (pr) { R.series.applyOptions({ autoscaleInfoProvider: () => ({ priceRange: pr }) }); ps.applyOptions({ autoScale: true }); } } catch (e) {}
     back(); requestAnimationFrame(() => { back(); requestAnimationFrame(() => { try { ps.applyOptions({ autoScale: false }); R.series.applyOptions({ autoscaleInfoProvider: undefined }); } catch (e) {} back(); R.dirty = true; }); }); };
-  const goToIndex = (i) => { R.wkStop = null;
+  const goToIndex = (i) => { act(); R.wkStop = null;
     i = Math.max(50, Math.min(R.rows.length - 1, i)); { const h = tvHol(R.rows[i][0]); if (h) { i = Math.min(R.rows.length - 1, tvBsRows(R.rows, h)); if (R.rows[i][0] < h && i < R.rows.length - 1) i++; } } setPlaying(false); R.missPtr = null;
     if (i > R.ci && R.trades.some((t) => t.status !== "closed")) { for (let j = R.ci + 1; j <= i; j++) { fill(j); yearCheck(R.rows[j][0]); } }
     else if (i > R.ci) { for (let j = R.ci + 1; j <= i; j += 96) yearCheck(R.rows[j][0]); yearCheck(R.rows[i][0]); }
@@ -2203,7 +2216,7 @@ function BacktestLab0({ onSave, onDelete, appTrades = [], getApp }) {
     const lots = opt.lots ?? lotsFor(Math.abs(entry - sl) / TV_PIP); /* calcul automatique : stake % (1 % par défaut), SL, paire, prix */
     if (R.seq == null) R.seq = Math.max(0, ...R.trades.map((x) => x.no || 0));
     R.seq += 1;
-    const tr = { id: Date.now() + Math.random(), no: R.seq, pd: [], riskPct: R.cfg.risk, type, side, entry, sl, tp, sl0: sl, lots, status: type === "mkt" ? "open" : "pending", openT: R.rows[R.ci][0], placedT: R.rows[R.ci][0], anchorT: Math.min(opt.at ?? R.rows[R.ci][0], R.rows[R.ci][0]), tf: TV_TFLAB[(R.agg && R.agg.min) || tf] };
+    const tr = { id: Date.now() + Math.random(), no: R.seq, pd: [], riskPct: R.cfg.risk, type, side, entry, sl, tp, sl0: sl, lots, lotsMan: opt.lots != null, status: type === "mkt" ? "open" : "pending", openT: R.rows[R.ci][0], placedT: R.rows[R.ci][0], anchorT: Math.min(opt.at ?? R.rows[R.ci][0], R.rows[R.ci][0]), tf: TV_TFLAB[(R.agg && R.agg.min) || tf] };
     tr.risk = (Math.abs(entry - sl) / TV_PIP) * TV_PIPVAL * lots; if (opt.chk && opt.chk.of) tr.chk = opt.chk; if (opt.form && !opt.form.skipped) { tr.form = opt.form; }
     if (opt.naked) { tr.slOff = true; tr.tpOff = true; } if (opt.naked) tr.tl = true; /* Buy / Sell : boîte comme TradingView (SL + TP 1 R) */ /* style TradeLocker : pas de SL / TP tant que tu ne les ajoutes pas */
     tr.pd = [...autoPd(side, entry, R.rows[R.ci][0]), ...((tr.form && tr.form.pd) || []).map((x) => ({ pd: x.pd, tf: x.tf || TV_TFLAB[R.agg.min] }))];
@@ -2226,11 +2239,16 @@ function BacktestLab0({ onSave, onDelete, appTrades = [], getApp }) {
   const unAn = R.trades.filter((t) => !t.bot && !t.sim && t.status !== "cancelled" && (!t.form || t.form.skipped || !t.form.note)).sort((a, b) => (b.openT || b.placedT || 0) - (a.openT || a.placedT || 0));
   const delTrade = (t, ask = true) => { if (ask && !window.confirm(`Supprimer le trade #${dispNo(t)} ?` + (t.appId ? " Il sera aussi retiré de Saisie & stats." : ""))) return; R.trades = R.trades.filter((x) => x !== t); R.archive = (R.archive || []).filter((x) => x !== t); if (t.appId && onDelete) onDelete(t.appId); rerender(); };
 
+  /* R juste : 1R = la distance de TON SL, celui en place quand la première bougie passe.
+     - ordre en attente, ou trade ouvert sans bougie écoulée : déplacer le SL refait le SL de départ, les lots et le risque (1 % reste 1 %)
+     - ensuite : resserrer ou passer en BE ne change plus le R ; éloigner le SL augmente le risque, donc 1R devient cette nouvelle distance (fait dans fill) */
+  const slPlaced = (tr) => { if (tr.real) return; const d = Math.abs(tr.entry - tr.sl); if (!d) return; if (tr.sim) { tr.sl0 = tr.sl; return; }
+    if (tr.status !== "pending" && !(tr.status === "open" && tr.openT === R.rows[R.ci][0])) return; tr.sl0 = tr.sl; if (!tr.lotsMan) tr.lots = tvLots(balance(), tr.riskPct ?? R.cfg.risk, d / TV_PIP); tr.risk = (d / TV_PIP) * TV_PIPVAL * tr.lots; };
   const adjST = (tr, kind, pr) => {
     if (kind === "tp" && (pr - tr.entry) * tr.side > 0) tr.tp = pr;
     if (kind === "sl" && (tr.entry - pr) * tr.side > 0) { tr.sl = pr;
-      /* trade ouvert : le R reste calculé sur le stop de départ (déplacer le SL ne change pas le risque pris) */
-      if (tr.status === "pending") { tr.sl0 = pr; tr.lots = tvLots(balance(), tr.riskPct ?? R.cfg.risk, Math.abs(tr.entry - tr.sl) / TV_PIP); tr.risk = (Math.abs(tr.entry - tr.sl) / TV_PIP) * TV_PIPVAL * tr.lots; } }
+      /* voir slPlaced : tant qu'aucune bougie n'a passé, c'est ton vrai SL de départ */
+      slPlaced(tr); }
     if (kind === "entry" && tr.status === "pending") { const d = pr - tr.entry; tr.entry = pr; tr.sl += d; tr.tp += d; tr.sl0 = tr.sl; }
     R.dirty = true; };
   const setRiskT = (t, v) => { if (t.status !== "pending") return; t.riskPct = v; t.lots = tvLots(balance(), v, Math.abs(t.entry - t.sl) / TV_PIP); t.risk = (Math.abs(t.entry - t.sl) / TV_PIP) * TV_PIPVAL * t.lots; R.dirty = true; };
@@ -2534,7 +2552,7 @@ function BacktestLab0({ onSave, onDelete, appTrades = [], getApp }) {
       c.globalAlpha = 1; c = L; c.globalAlpha = 1;
       const hov = R.mouse && R.mouse.x >= x1 - 6 && R.mouse.x <= x2 + 6 && R.mouse.y >= Math.min(ys, yt) - 8 && R.mouse.y <= Math.max(ys, yt) + 8;
       if (!R.shotMode && (R.selTr === tr || hov || (R.drag && R.drag.tr === tr))) { /* infos visibles seulement si la position est sélectionnée ou survolée */
-        const dTp = Math.abs(tr.tp - tr.entry), dSl = Math.abs(tr.sl - tr.entry), dSl0 = Math.abs((tr.sl0 ?? tr.sl) - tr.entry) || dSl;
+        const dTp = Math.abs(tr.tp - tr.entry), dSl = Math.abs(tr.sl - tr.entry), dSl0 = Math.max(Math.abs((tr.sl0 ?? tr.sl) - tr.entry), tr.beDone ? 0 : dSl) || dSl;
         const fx = (v) => v.toFixed(TV_DIG).replace(".", ","), pc = (v) => ((v / tr.entry) * 100).toFixed(3).replace(".", ","), pts = (v) => Math.round(v / 0.00001);
         const usd = (d) => ((d / TV_PIP) * TV_PIPVAL * tr.lots).toFixed(2);
         const lab = (lines, yAnchor, bg, below) => {
@@ -2544,7 +2562,7 @@ function BacktestLab0({ onSave, onDelete, appTrades = [], getApp }) {
           c.fillStyle = "#fff"; lines.forEach((l, i) => c.fillText(l, xm + 7, y0 + 16 + i * 17));
         };
         const upTop = tr.side > 0; /* long : cible en haut ; short : cible en bas */
-        const rrTxt = (dTp / (dSl > TV_PIP * 0.05 ? dSl : dSl0)).toFixed(2).replace(".", ",");
+        const rrTxt = (dTp / dSl0).toFixed(2).replace(".", ",");
         if (R.drag && R.drag.tr === tr) { /* en mouvement : seulement le RR */
           const yy = R.drag.kind === "sl" ? ys : R.drag.kind === "tp" ? yt : ye; const below = R.drag.kind === "sl" ? upTop : R.drag.kind === "tp" ? !upTop : true;
           lab([`RR ${rrTxt}  ·  ${tr.lots.toFixed(2)} lot`], yy, R.drag.kind === "sl" ? TV.red : R.drag.kind === "tp" ? TV.green : "#131722", below);
@@ -2558,7 +2576,7 @@ function BacktestLab0({ onSave, onDelete, appTrades = [], getApp }) {
         const beTxt = tr.beAuto ? " · BE auto" : "";
         const l1 = tr.status === "pending" ? `En attente, Qté: ${tr.lots.toFixed(2)}` : `${closed ? "Fermé" : "Ouverture"} P&L: ${pl.toFixed(2).replace(".", ",")}, Qté: ${tr.lots.toFixed(2)}`;
         /* comme TradingView : l'info est juste sous la ligne d'entrée (côté stop pour un long, côté cible pour un short) */
-        lab(nar ? [`#${dispNo(tr)} · ${tr.status === "pending" ? "En attente" : (pl >= 0 ? "+" : "") + pl.toFixed(2).replace(".", ",") + " $"} · RR ${(dTp / (dSl > TV_PIP * 0.05 ? dSl : dSl0)).toFixed(2).replace(".", ",")}`] : [l0 + beTxt, l1, `Ratio Risque/Récompense: ${(dTp / (dSl > TV_PIP * 0.05 ? dSl : dSl0)).toFixed(2).replace(".", ",")}`], ye - 2, tr.status === "pending" ? "#787b86" : pl >= 0 ? TV.green : TV.red, true);
+        lab(nar ? [`#${dispNo(tr)} · ${tr.status === "pending" ? "En attente" : (pl >= 0 ? "+" : "") + pl.toFixed(2).replace(".", ",") + " $"} · RR ${(dTp / dSl0).toFixed(2).replace(".", ",")}`] : [l0 + beTxt, l1, `Ratio Risque/Récompense: ${(dTp / dSl0).toFixed(2).replace(".", ",")}`], ye - 2, tr.status === "pending" ? "#787b86" : pl >= 0 ? TV.green : TV.red, true);
         }
         R.trLabBottom = R.trLabBottom || {}; R.trLabBottom[tr.id] = Math.max(ys, yt) + 36; /* la barre d'actions reste sous le stop */
       }
@@ -2793,8 +2811,8 @@ function BacktestLab0({ onSave, onDelete, appTrades = [], getApp }) {
         e.stopPropagation(); e.preventDefault(); const pr = yToP(p.y); const { tr, kind } = R.drag; if (pr === null) return;
         if (kind === "tp" && (pr - tr.entry) * tr.side > 0) tr.tp = pr;
         if (kind === "sl" && (tr.entry - pr) * tr.side > 0) { tr.sl = pr;
-          /* trade ouvert : le R reste calculé sur le stop de départ (déplacer le SL ne change pas le risque pris) */
-          if (tr.status === "pending") { tr.sl0 = pr; tr.lots = tvLots(balance(), tr.riskPct ?? R.cfg.risk, Math.abs(tr.entry - tr.sl) / TV_PIP); tr.risk = (Math.abs(tr.entry - tr.sl) / TV_PIP) * TV_PIPVAL * tr.lots; } }
+          /* voir slPlaced : tant qu'aucune bougie n'a passé, c'est ton vrai SL de départ */
+          slPlaced(tr); }
         if (kind === "move" || kind === "body") { /* déplace la boîte où tu veux ; le prix bouge seulement si l'ordre est en attente */
           const D = R.drag; const t = xToT(p.x);
           if (D.t0 == null) { D.t0 = t; D.p0 = pr; D.a0 = tr.anchorT ?? (tr.status === "pending" ? tr.placedT : tr.openT); D.e0 = tr.endT; D.en0 = tr.entry; D.sl0 = tr.sl; D.tp0 = tr.tp; }
@@ -4682,7 +4700,7 @@ function TvMini0({ pos, rows, ci, getAgg, min, setMin, trades, tz, cfg, blind, R
         S.trBar = { x: X1, y: Math.max(ys, yt) + 10, tr }; }
       const lab2 = (lines, yA, bg, below) => { g.font = "12px " + TV_FONT; const w = Math.round(Math.max(...lines.map((l) => g.measureText(l).width)) + 14), hh = lines.length * 16 + 6, xm = Math.round(Math.max(4, Math.min(cw - w - 4, (X1 + X2) / 2 - w / 2))), y0 = Math.round(below ? yA + 8 : yA - 8 - hh);
         g.fillStyle = bg; g.beginPath(); if (g.roundRect) g.roundRect(xm, y0, w, hh, 4); else g.rect(xm, y0, w, hh); g.fill(); g.fillStyle = "#fff"; lines.forEach((l, i) => g.fillText(l, xm + 7, y0 + 15 + i * 16)); };
-      if ((dragging || sel || hov) && yt != null && ys != null) { const dTp = Math.abs(tr.tp - tr.entry), dSl = Math.abs(tr.sl - tr.entry) > TV_PIP * 0.05 ? Math.abs(tr.sl - tr.entry) : Math.abs((tr.sl0 ?? tr.sl) - tr.entry) || 1e-9, rr = (dTp / dSl).toFixed(2).replace(".", ","), up = tr.side > 0, usd = (d) => ((d / TV_PIP) * TV_PIPVAL * tr.lots).toFixed(2);
+      if ((dragging || sel || hov) && yt != null && ys != null) { const dTp = Math.abs(tr.tp - tr.entry), dSl = Math.max(Math.abs((tr.sl0 ?? tr.sl) - tr.entry), tr.beDone ? 0 : Math.abs(tr.sl - tr.entry)) || 1e-9, /* même R que dans tes stats */ rr = (dTp / dSl).toFixed(2).replace(".", ","), up = tr.side > 0, usd = (d) => ((d / TV_PIP) * TV_PIPVAL * tr.lots).toFixed(2);
         if (dragging) { const k2 = (S.tdrag || RR.drag).kind; lab2([`RR ${rr}  ·  ${tr.lots.toFixed(2)} lot`], k2 === "sl" ? ys : k2 === "tp" ? yt : ye, k2 === "sl" ? TV.red : k2 === "tp" ? TV.green : "#131722", k2 === "sl" ? up : k2 === "tp" ? !up : true); }
         else { lab2([`Cible: ${(dTp / TV_PIP).toFixed(1)} pips, ${usd(dTp)} $`], up ? Math.min(yt, ye) : Math.max(yt, ye), TV.green, !up); lab2([`Stop: ${(dSl / TV_PIP).toFixed(1)} pips, ${usd(dSl)} $`], up ? Math.max(ys, ye) : Math.min(ys, ye), TV.red, up);
           lab2([`#${tr.no || ""} · ${tr.status === "pending" ? "En attente" : closed ? "Fermé" : "Ouvert"} · ${tr.lots.toFixed(2)} lot · RR ${rr}`], ye - 2, tr.status === "pending" ? "#787b86" : "#131722", true); } }
