@@ -1407,7 +1407,19 @@ function tvFmtTime(t, tz, type) {
 }
 const TV_PD_TFS = ["M1", "M3", "M5", "M15", "M30", "M45", "H1", "H2", "H3", "H4", "D", "W", "M"]; /* intervalles de TradingView */
 const tvPdList = () => { try { return TAG_CATALOG.filter((t) => t.category === "setup").map((t) => t.name); } catch (e) { return ["BISI", "SIBI", "OB+", "OB-", "Breaker Block"]; } };
-const tvIsBE = (t) => Math.abs(t.pnl || 0) <= 1 || Math.abs(t.r || 0) <= 0.1; /* BE : résultat entre -0,1 R et +0,1 R (ou 1 $ ou moins) */
+const tvIsBE = (t) => (t.r != null && isFinite(t.r) ? Math.abs(t.r) <= 0.1 : Math.abs(t.pnl || 0) <= 1); /* BE : résultat entre -0,1 R et +0,1 R (petit compte : 1 $ peut être un vrai gain) */
+/* une bougie, une décision : le MÊME calcul pour le replay et pour le tableau TP potentiel.
+   bar = [t, o, h, l, c] ; q = { side, entry, sl, tp, be (niveau du BE auto ou null), first ("lmt" | "stp" : bougie où l'ordre est rempli) }
+   - SL et cible dans la même bougie : SL (prudent). - Mi-chemin et TP dans la même bougie : TP. - Mi-chemin puis clôture repassée derrière l'entrée : sorti au BE.
+   - bougie de remplissage : ce que le prix a fait AVANT de toucher ton ordre ne compte pas (seule la clôture le prouve), sauf si elle ouvre déjà au-delà. */
+function tvBar(bar, q) {
+  const sp = q.side > 0 ? 0 : TV_SPREAD * TV_PIP, S = q.side; let o = bar[1] + sp, c = bar[4] + sp, fav = S > 0 ? bar[2] : bar[3] + sp, adv = S > 0 ? bar[3] : bar[2] + sp;
+  if (q.first === "lmt" && (o - q.entry) * S > 0) fav = c; if (q.first === "stp" && (o - q.entry) * S < 0) adv = c;
+  const sl = q.sl != null && (adv - q.sl) * S <= 0, tp = q.tp != null && (fav - q.tp) * S >= 0;
+  if (sl) return { a: "SL", amb: tp }; if (tp) return { a: "TP" };
+  if (q.be != null && (fav - q.be) * S >= 0) return { a: "BE", out: (c - q.entry) * S <= 0 };
+  return null;
+}
 const tvYear = (t) => new Date((t + tvNyOff(t)) * 1000).getUTCFullYear();
 function tvBsRows(rows, t) { let lo = 0, hi = rows.length - 1, r = rows.length - 1; while (lo <= hi) { const m = (lo + hi) >> 1; if (rows[m][0] >= t) { r = m; hi = m - 1; } else lo = m + 1; } return r; }
 const tvNyIso = (t) => new Date((t + tvNyOff(t)) * 1000).toISOString().slice(0, 19) + ".000Z";
@@ -1750,14 +1762,13 @@ function BacktestLab0({ onSave, onDelete, appTrades = [], getApp }) {
     if (tr.pair && tr.pair !== TV_PAIR) return null;
     const i0 = tvBsRows(R.rows, tr.openT); if (!R.rows[i0] || Math.abs(R.rows[i0][0] - tr.openT) > 86400 * 3 || R.rows[R.rows.length - 1][0] < tr.closeT) return null; /* données du replay qui ne couvrent pas ce trade : pas de calcul */
     const iEnd = Math.min(R.rows.length - 1, i0 + 6000), sp = TV_SPREAD * TV_PIP, start = tr.type && tr.type !== "mkt" ? i0 : i0 + 1; /* au marché, on entre à la clôture : la bougie d'entrée ne compte pas */
-    /* exactement le même moteur que le replay : bougies réelles M15 Dukascopy, spread sur les shorts, BE vérifié avant SL / TP, SL vérifié avant TP dans une même bougie */
+    /* exactement le même moteur que le replay : bougies réelles M15 Dukascopy, spread sur les shorts, même décision par bougie (tvBar) */
     const sim = (tg, beOn) => { const beLvl = tr.entry + (tg - tr.entry) * (((tr.beCfg || {}).pct || R.cfg.autoBEpct || 50) / 100); let s1 = sl, be = false;
-      for (let i = start; i <= iEnd; i++) { const [t, , h, l] = R.rows[i]; const lo = tr.side > 0 ? l : l + sp, hi = tr.side > 0 ? h : h + sp;
-        if (beOn && !be && (tr.side > 0 ? hi >= beLvl : lo <= beLvl)) { be = true; s1 = tr.entry; continue; }
-        const slHit = tr.side > 0 ? lo <= s1 : hi >= s1, tgHit = tr.side > 0 ? hi >= tg : lo <= tg;
-        if (slHit) return { r: be ? 0 : -1, at: t, amb: tgHit }; if (tgHit) return { r: ((tg - tr.entry) * tr.side) / risk, at: t }; }
+      for (let i = start; i <= iEnd; i++) { const t = R.rows[i][0], x = tvBar(R.rows[i], { side: tr.side, entry: tr.entry, sl: s1, tp: tg, be: beOn && !be ? beLvl : null, first: i === i0 && tr.type !== "mkt" ? tr.type : null }); if (!x) continue;
+        if (x.a === "BE") { be = true; s1 = tr.entry; if (x.out) return { r: 0, at: t }; continue; }
+        if (x.a === "SL") return { r: be ? 0 : -1, at: t, amb: x.amb }; return { r: ((tg - tr.entry) * tr.side) / risk, at: t }; }
       return null; };
-    const beOn = (tr.beCfg ? tr.beCfg.on : !!R.cfg.autoBE) && !tr.noBE, out = { v: 6, be: beOn, riskUsd: +(tr.risk || 0).toFixed(2), hit: {}, amb: {} };
+    const beOn = (tr.beCfg ? tr.beCfg.on : !!R.cfg.autoBE) && !tr.noBE, out = { v: 7, be: beOn, riskUsd: +(tr.risk || 0).toFixed(2), hit: {}, amb: {} };
     /* contrôle : le même calcul refait ton vrai trade ; s'il retrouve ton résultat, le tableau est fiable */
     if (!tr.tpOff && tr.tp && (tr.reason === "TP" || tr.reason === "SL")) { const chk = sim(tr.tp, beOn || !!tr.beDone); const realR = ((tr.exit - tr.entry) * tr.side) / risk; out.ok = !!chk && Math.abs(chk.r - realR) < 0.15; }
     for (const k of [1, 1.5, 2]) { const key = "r" + String(k).replace(".", ""); const x = sim(tr.entry + tr.side * risk * k, beOn); if (!x) continue; out[key] = +x.r.toFixed(2); out.hit[key] = x.at; if (x.amb) out.amb[key] = true; }
@@ -1767,14 +1778,14 @@ function BacktestLab0({ onSave, onDelete, appTrades = [], getApp }) {
   const [showNew, setShowNew] = useState(false);
   /* trades déjà enregistrés sans ce calcul : on le complète une fois par session */
   useEffect(() => { const t = setTimeout(() => { try { if (!R.rows || R.demo) return; const app = (getApp ? getApp() : appTrades) || [];
-    [...(R.archive || []), ...(R.trades || [])].forEach((tr) => { if (tr.status !== "closed" || !tr.appId) return; const a = app.find((x) => x.id === tr.appId); if (!a || ((a.rules || {}).alt || {}).v === 6) return; const alt = altOf(tr); if (alt) window.dispatchEvent(new CustomEvent("tjp-patch-trade", { detail: { id: a.id, patch: { rules: { ...(a.rules || {}), alt } } } })); });
+    [...(R.archive || []), ...(R.trades || [])].forEach((tr) => { if (tr.status !== "closed" || !tr.appId) return; const a = app.find((x) => x.id === tr.appId); if (!a || ((a.rules || {}).alt || {}).v >= 6) return; const alt = altOf(tr); if (alt) window.dispatchEvent(new CustomEvent("tjp-patch-trade", { detail: { id: a.id, patch: { rules: { ...(a.rules || {}), alt } } } })); });
     } catch (e) {} }, 6000); return () => clearTimeout(t); }, [sess.cur]);
   /* réparation : anciens trades fermés dont le SL avait été éloigné après l'ouverture (R trop grand) : R recalculé sur le vrai SL */
   useEffect(() => { const t = setTimeout(() => { try { if (!R.rows || R.demo) return; const app = (getApp ? getApp() : appTrades) || []; let n = 0;
     [...(R.archive || []), ...(R.trades || [])].forEach((tr) => { if (tr.status !== "closed" || tr.real || tr.sim || tr.slOff || tr.sl0 == null || tr.exit == null) return; const d0 = Math.abs(tr.entry - tr.sl0);
       const c = [tr.sl, tr.beSl].filter((x) => x != null && (tr.entry - x) * tr.side > 0), w = c.sort((a, b) => Math.abs(tr.entry - b) - Math.abs(tr.entry - a))[0]; if (w == null || !d0 || Math.abs(tr.entry - w) <= d0 * 1.03) return;
       tr.sl0 = w; const d = Math.abs(tr.entry - w); tr.r = ((tr.exit - tr.entry) * tr.side) / d; if (tr.risk) tr.risk = tr.risk * (d / d0); n++;
-      const a = tr.appId && app.find((x) => x.id === tr.appId); if (a) window.dispatchEvent(new CustomEvent("tjp-patch-trade", { detail: { id: a.id, patch: { resultR: tvIsBE(tr) ? 0 : +tr.r.toFixed(2), stopLoss: +w.toFixed(5), ...(a.riskUsd != null && tr.risk ? { riskUsd: +tr.risk.toFixed(2) } : {}), rules: { ...(a.rules || {}), alt: altOf(tr) } } } })); });
+      const a = tr.appId && app.find((x) => x.id === tr.appId); if (a && !(a.rules || {}).hand) window.dispatchEvent(new CustomEvent("tjp-patch-trade", { detail: { id: a.id, patch: { resultR: tvIsBE(tr) ? 0 : +tr.r.toFixed(2), stopLoss: +w.toFixed(5), ...(a.riskUsd != null && tr.risk ? { riskUsd: +tr.risk.toFixed(2) } : {}), rules: { ...(a.rules || {}), alt: altOf(tr) } } } })); });
     if (n) { R.dirty = true; rerender(); } } catch (e) {} }, 3000); return () => clearTimeout(t); }, [sess.cur]);
   /* réparation : trades du backtest dont l'année avait été changée par erreur (2011 → 2022 / 2026) : on renvoie la vraie date du replay */
   useEffect(() => { const t = setTimeout(() => { try { const k = "tjp_bt_resave2_" + ((curSess() || {}).id || ""); if (localStorage.getItem(k) || !R.saveApp) return; [...(R.archive || []), ...(R.trades || [])].forEach((tr) => { if (tr.status === "closed" && tr.appId && tr.openT && tr.closeT) window.dispatchEvent(new CustomEvent("tjp-patch-trade", { detail: { id: tr.appId, patch: { entryTime: new Date(tr.openT * 1000).toISOString(), exitTime: new Date(tr.closeT * 1000).toISOString() } } })); }); localStorage.setItem(k, "1"); } catch (e) {} }, 4000); return () => clearTimeout(t); }, [sess.cur]);
@@ -1931,8 +1942,8 @@ function BacktestLab0({ onSave, onDelete, appTrades = [], getApp }) {
     const y = tvYear(t); if (R.curYear == null) R.curYear = y;
     if (y > R.curYear) {
       if (R.cfg.yearReset) {
-        const done = R.trades.filter((x) => x.status === "closed"); const pnl = done.reduce((a, x) => a + x.pnl, 0);
-        if (done.length) R.years = [...(R.years || []).filter((x) => x.year !== R.curYear), { year: R.curYear, n: done.length, w: done.filter((x) => x.pnl > 0).length, R: +done.reduce((a, x) => a + x.r, 0).toFixed(2), pnl: +pnl.toFixed(2) }];
+        const done = R.trades.filter((x) => x.status === "closed" && !x.real); const pnl = done.reduce((a, x) => a + x.pnl, 0);
+        if (done.length) R.years = [...(R.years || []).filter((x) => x.year !== R.curYear), { year: R.curYear, n: done.length, w: done.filter((x) => x.pnl > 0 && !tvIsBE(x)).length, R: +done.reduce((a, x) => a + x.r, 0).toFixed(2), pnl: +pnl.toFixed(2) }];
         R.archive = [...(R.archive || []), ...done]; R.trades = R.trades.filter((x) => x.status !== "closed");
         if (done.length) R.yearMsg = `Nouvelle année ${y} : Replay Trading remis à zéro. ${R.curYear} : ${done.length} trades, ${done.reduce((a, x) => a + x.r, 0).toFixed(2)} R, ${tvMoney(pnl)} (enregistrés dans Saisie & stats).`;
       }
@@ -1957,19 +1968,20 @@ function BacktestLab0({ onSave, onDelete, appTrades = [], getApp }) {
   function fill(i) {
     const [t, , h, l] = R.rows[i], sp = TV_SPREAD * TV_PIP;
     for (const tr of R.trades) {
-      if (tr.status === "open" ? t < tr.openT : tr.status === "pending" && tr.placedT && t < tr.placedT) continue; /* on a reculé avant l'entrée : la position n'existe pas encore, rien ne peut la fermer */
+      let first = null; if (tr.status === "open" ? t < tr.openT : tr.status === "pending" && tr.placedT && t < tr.placedT) continue; /* on a reculé avant l'entrée : la position n'existe pas encore, rien ne peut la fermer */
       if (tr.status === "pending") {
         const hit = tr.type === "stp" ? (tr.side > 0 ? h + sp >= tr.entry : l <= tr.entry) : (tr.side > 0 ? l + sp <= tr.entry : h >= tr.entry);
-        if (hit) { tr.status = "open"; tr.openT = t; } else continue;
+        if (hit) { tr.status = "open"; tr.openT = t; first = tr.type === "stp" ? "stp" : "lmt"; } else continue;
       }
       if (tr.status !== "open") continue;
       if (!tr.real && !tr.slOff && (tr.entry - tr.sl) * tr.side > 0) { const w = Math.abs(tr.entry - tr.sl); if (w > Math.abs(tr.entry - (tr.sl0 ?? tr.sl)) + TV_PIP * 0.05) { tr.sl0 = tr.sl; tr.risk = (w / TV_PIP) * TV_PIPVAL * tr.lots; } } /* SL éloigné : le risque réel a grandi, 1R aussi */
-      const lo = tr.side > 0 ? l : l + sp, hi = tr.side > 0 ? h : h + sp;
-      /* BE automatique : quand le prix a fait 50 % du chemin vers le TP, le SL passe à l'entrée */
-      if ((R.cfg.autoBE || tr.real) && !tr.tpOff && !tr.slOff && !tr.noBE && !tr.beDone && tr.sl !== tr.entry) { const lvl = tr.entry + (tr.tp - tr.entry) * ((tr.real ? 50 : R.cfg.autoBEpct) || 50) / 100; if (tr.side > 0 ? hi >= lvl : lo <= lvl) { if (tr.sl0 == null) tr.sl0 = tr.sl; tr.beSl = tr.sl; tr.beT = t; tr.sl = tr.entry; tr.beDone = true; tr.beAuto = true; continue; } }
       if (tr.sim) tr.simSl = tr.sl;
-      const slHit = !tr.slOff && (tr.side > 0 ? lo <= tr.sl : hi >= tr.sl), tpHit = !tr.tpOff && (tr.side > 0 ? hi >= tr.tp : lo <= tr.tp);
-      if (slHit || tpHit) closeTrade(tr, slHit ? tr.sl : tr.tp, slHit ? "SL" : "TP", t);
+      /* BE automatique : quand le prix a fait 50 % du chemin vers le TP, le SL passe à l'entrée (voir tvBar) */
+      const beOn = (R.cfg.autoBE || tr.real) && !tr.tpOff && !tr.slOff && !tr.noBE && !tr.beDone && tr.sl !== tr.entry;
+      const x = tvBar(R.rows[i], { side: tr.side, entry: tr.entry, sl: tr.slOff ? null : tr.sl, tp: tr.tpOff ? null : tr.tp, be: beOn ? tr.entry + (tr.tp - tr.entry) * ((tr.real ? 50 : R.cfg.autoBEpct) || 50) / 100 : null, first });
+      if (!x) continue;
+      if (x.a === "BE") { if (tr.sl0 == null) tr.sl0 = tr.sl; tr.beSl = tr.sl; tr.beT = t; tr.sl = tr.entry; tr.beDone = true; tr.beAuto = true; if (x.out) closeTrade(tr, tr.entry, "SL", t); continue; }
+      closeTrade(tr, x.a === "SL" ? tr.sl : tr.tp, x.a, t);
     }
   }
   function closeTrade(tr, px, why, t) {
@@ -2152,11 +2164,11 @@ function BacktestLab0({ onSave, onDelete, appTrades = [], getApp }) {
 
   /* ---------- ordres ---------- */
   const bid = () => R.rows[R.ci][4], ask = () => R.rows[R.ci][4] + TV_SPREAD * TV_PIP;
-  const balance = () => (R.prop ? propState().eq : cap + R.trades.filter((t) => t.status === "closed" && !t.sim).reduce((a, t) => a + t.pnl, 0));
+  const balance = () => (R.prop ? propState().eq : cap + R.trades.filter((t) => t.status === "closed" && !t.sim && !t.real).reduce((a, t) => a + t.pnl, 0));
   /* ---------- challenge prop firm : Phase 1 -> Phase 2 -> compte financé ---------- */
   const propDay = (t) => Math.floor((t + tvNyOff(t) + 7 * 3600) / 86400); /* journée de trading : 17h New York */
   function propState() {
-    const P = R.prop; const l = [...(R.archive || []), ...R.trades].filter((t) => t.status === "closed" && !t.bot && (t.closeT || 0) >= (P.phaseT || 0));
+    const P = R.prop; const l = [...(R.archive || []), ...R.trades].filter((t) => t.status === "closed" && !t.bot && !t.real && !t.potential && (t.closeT || 0) >= (P.phaseT || 0));
     const pnl = l.reduce((a, t) => a + t.pnl, 0), byDay = {}; l.forEach((t) => { const k = propDay(t.closeT); byDay[k] = (byDay[k] || 0) + t.pnl; });
     let eq = P.size, peak = P.size, low = P.size; [...l].sort((a, b) => a.closeT - b.closeT).forEach((t) => { eq += t.pnl; low = Math.min(low, eq); peak = Math.max(peak, eq); });
     const today = R.rows ? byDay[propDay(R.rows[R.ci][0])] || 0 : 0, worst = Math.min(0, ...Object.values(byDay));
@@ -2191,7 +2203,7 @@ function BacktestLab0({ onSave, onDelete, appTrades = [], getApp }) {
   const nextCandle = () => { if (!R.agg) return; const A = R.agg; const endK = (k) => (k + 1 < A.start.length ? A.start[k + 1] - 1 : R.rows.length - 1); let tgt = endK(R.k); if (tgt <= R.ci) tgt = endK(R.k + 1); step(Math.max(1, tgt - R.ci)); };
   /* ajoute / retire le SL ou le TP de la position sélectionnée (sinon la dernière ouverte) */
   const toggleLvl = (k) => { const tg = (R.selTr && R.selTr.status !== "closed" ? R.selTr : null) || [...R.trades].reverse().find((x) => x.status === "open" || x.status === "pending"); if (!tg) return;
-    if (!tg[k + "Off"]) { tg[k + "Off"] = true; } else { const dd = autoDist() * TV_PIP; if (k === "sl") { tg.sl = tg.entry - tg.side * dd; tg.sl0 = tg.sl; tg.risk = (dd / TV_PIP) * TV_PIPVAL * tg.lots; } else { const sd = tg.slOff ? dd : Math.abs(tg.entry - tg.sl); tg.tp = tg.entry + tg.side * sd * Math.max(2, R.cfg.rr || 2); } tg[k + "Off"] = false; }
+    if (!tg[k + "Off"]) { tg[k + "Off"] = true; } else { const dd = autoDist() * TV_PIP; if (k === "sl") { tg.sl = tg.entry - tg.side * dd; tg.sl = lvlOk(tg, "sl", tg.sl); tg.sl0 = tg.sl; tg.beDone = false; tg.beAuto = false; tg.risk = (Math.abs(tg.entry - tg.sl) / TV_PIP) * TV_PIPVAL * tg.lots; slPlaced(tg); } else { const sd = tg.slOff ? dd : Math.abs(tg.entry - (tg.sl0 ?? tg.sl)) || dd; tg.tp = lvlOk(tg, "tp", tg.entry + tg.side * sd * (R.cfg.rr || 1)); } tg[k + "Off"] = false; }
     R.selTr = tg; R.dirty = 1; rerender(); };
   useEffect(() => { try { if (!localStorage.getItem("tjp_bt_beon2")) { localStorage.setItem("tjp_bt_beoff1", "1"); localStorage.setItem("tjp_bt_beon2", "1"); if (R.cfg) setCfg({ ...R.cfg, autoBE: true, autoBEpct: 50 }); } } catch (e) {} }, []); /* BE automatique activé : SL à l'entrée à mi-chemin du TP (réglable dans Paramètres) */
   /* SL par défaut en pips : réglage ou 10 % de la hauteur visible */
@@ -2227,10 +2239,12 @@ function BacktestLab0({ onSave, onDelete, appTrades = [], getApp }) {
     if (needForm) tr.needForm = true; if (DC.out) { tr.disc = DC.out; if (DC.out.length) setTimeout(() => setMsg("Hors règles : " + DC.out.join(" · ")), 0); }
     R.trades.push(tr); rerender(); if (R.minis) R.minis.forEach((m) => m.redraw());
   }
-  const closeAll = () => { for (const t of R.trades) if (t.status === "open") closeTrade(t, t.side > 0 ? bid() : ask(), "Manuel"); R.trades = R.trades.filter((t) => t.status !== "pending"); if (R.unseenAdd) { setUnseen((u) => u + R.unseenAdd); R.unseenAdd = 0; } rerender(); };
+  /* replay reculé avant l'entrée : à cette date le trade n'existe pas, le fermer = l'annuler (sinon résultat calculé avec un prix d'avant l'entrée) */
+  const notYet = (t) => t.status === "open" && R.rows[R.ci][0] < t.openT;
+  const closeAll = () => { R.trades = R.trades.filter((t) => !notYet(t)); for (const t of [...R.trades]) if (t.status === "open") closeTrade(t, t.side > 0 ? bid() : ask(), "Manuel"); R.trades = R.trades.filter((t) => t.status !== "pending"); if (R.unseenAdd) { setUnseen((u) => u + R.unseenAdd); R.unseenAdd = 0; } rerender(); };
   /* ordre annulé sans avoir été touché = trade potentiel (setup vu mais pas déclenché) : compté à part dans les stats */
   const savePotential = (t) => { if (!R.onSave || R.demo || t.bot || t.sim || (curSess() || {}).noSave || R.cfg.potential === false) return; t.potential = true; t.status = "closed"; t.closeT = R.rows[R.ci][0]; t.exit = t.entry; t.pnl = 0; t.r = 0; t.reason = "Potentiel"; t.appId = t.appId || uid(); R.saveApp(t); };
-  const closeOne = (t) => { if (t.status === "open") closeTrade(t, t.side > 0 ? bid() : ask(), "Manuel"); else { R.trades = R.trades.filter((x) => x !== t); if (t.status === "pending") savePotential(t); } if (R.unseenAdd) { setUnseen((u) => u + R.unseenAdd); R.unseenAdd = 0; } rerender(); };
+  const closeOne = (t) => { if (notYet(t)) { R.trades = R.trades.filter((x) => x !== t); if (R.selTr === t) R.selTr = null; } else if (t.status === "open") closeTrade(t, t.side > 0 ? bid() : ask(), "Manuel"); else { R.trades = R.trades.filter((x) => x !== t); if (t.status === "pending") savePotential(t); } if (R.unseenAdd) { setUnseen((u) => u + R.unseenAdd); R.unseenAdd = 0; } rerender(); };
   const toBE = (t) => { if (((t.side > 0 ? bid() : ask()) - t.entry) * t.side <= 0) { setMsg("BE possible seulement quand le trade est en gain."); return; } t.sl = t.entry; t.beDone = true; R.dirty = true; rerender(); }; /* en perte, un SL à l'entrée se déclencherait tout de suite */
   const addSim = (t) => { if (!t || t.sim || t.status === "closed") return; const why = window.prompt("Trade simulé (ne compte pas dans les stats).\nPourquoi ce SL / TP ? Ex. : SL derrière le dernier swing low", ""); if (why === null) return;
     const s2 = { ...t, id: uid(), sim: true, simOfId: t.id, simWhy: why.trim() || "Simulé", simSl: t.sl, appId: null, needForm: false, form: null, noBE: true, beDone: true, sims: null, post: null, alt: null, drawSnap: null };
@@ -2243,15 +2257,19 @@ function BacktestLab0({ onSave, onDelete, appTrades = [], getApp }) {
      - ordre en attente, ou trade ouvert sans bougie écoulée : déplacer le SL refait le SL de départ, les lots et le risque (1 % reste 1 %)
      - ensuite : resserrer ou passer en BE ne change plus le R ; éloigner le SL augmente le risque, donc 1R devient cette nouvelle distance (fait dans fill) */
   const slPlaced = (tr) => { if (tr.real) return; const d = Math.abs(tr.entry - tr.sl); if (!d) return; if (tr.sim) { tr.sl0 = tr.sl; return; }
-    if (tr.status !== "pending" && !(tr.status === "open" && tr.openT === R.rows[R.ci][0])) return; tr.sl0 = tr.sl; if (!tr.lotsMan) tr.lots = tvLots(balance(), tr.riskPct ?? R.cfg.risk, d / TV_PIP); tr.risk = (d / TV_PIP) * TV_PIPVAL * tr.lots; };
-  const adjST = (tr, kind, pr) => {
+    if (tr.status !== "pending" && !(tr.status === "open" && tr.openT >= R.rows[R.ci][0])) return; tr.sl0 = tr.sl; if (!tr.lotsMan) tr.lots = tvLots(balance(), tr.riskPct ?? R.cfg.risk, d / TV_PIP); tr.risk = (d / TV_PIP) * TV_PIPVAL * tr.lots; };
+  /* un ordre en attente glissé de l'autre côté du prix change de nature : limite <-> stop (sinon il se remplirait tout de suite au mauvais prix) */
+  const pendType = (tr) => { const m = tr.side > 0 ? ask() : bid(); if (tr.status === "pending") tr.type = (tr.side > 0) === (tr.entry < m) ? "lmt" : "stp"; };
+  /* position ouverte : SL et TP restent du bon côté du prix actuel, comme chez un broker (sinon sortie à un prix que le marché n'offre pas) */
+  const lvlOk = (tr, kind, pr) => { if (tr.status !== "open" || R.rows[R.ci][0] < tr.openT) return pr; const m = tr.side > 0 ? bid() : ask(), g = TV_PIP * 0.1, S = tr.side; return kind === "sl" ? ((pr - m) * S > -g ? m - S * g : pr) : ((pr - m) * S < g ? m + S * g : pr); };
+  const adjST = (tr, kind, pr) => { if (kind === "sl" || kind === "tp") pr = lvlOk(tr, kind, pr);
     if (kind === "tp" && (pr - tr.entry) * tr.side > 0) tr.tp = pr;
     if (kind === "sl" && (tr.entry - pr) * tr.side > 0) { tr.sl = pr;
       /* voir slPlaced : tant qu'aucune bougie n'a passé, c'est ton vrai SL de départ */
       slPlaced(tr); }
-    if (kind === "entry" && tr.status === "pending") { const d = pr - tr.entry; tr.entry = pr; tr.sl += d; tr.tp += d; tr.sl0 = tr.sl; }
+    if (kind === "entry" && tr.status === "pending") { const d = pr - tr.entry; tr.entry = pr; tr.sl += d; tr.tp += d; tr.sl0 = tr.sl; pendType(tr); }
     R.dirty = true; };
-  const setRiskT = (t, v) => { if (t.status !== "pending") return; t.riskPct = v; t.lots = tvLots(balance(), v, Math.abs(t.entry - t.sl) / TV_PIP); t.risk = (Math.abs(t.entry - t.sl) / TV_PIP) * TV_PIPVAL * t.lots; R.dirty = true; };
+  const setRiskT = (t, v) => { if (t.status !== "pending") return; t.riskPct = v; t.lotsMan = false; t.lots = tvLots(balance(), v, Math.abs(t.entry - t.sl) / TV_PIP); t.risk = (Math.abs(t.entry - t.sl) / TV_PIP) * TV_PIPVAL * t.lots; R.dirty = true; };
   R.api = { toBE, closeOne, order, setCtx, adjST, setRiskT, openSet: () => setShowSet(true) };
 
   /* ---------- coordonnées ---------- */
@@ -2286,7 +2304,7 @@ function BacktestLab0({ onSave, onDelete, appTrades = [], getApp }) {
       entryTime: new Date(tr.openT * 1000).toISOString(), exitTime: new Date(tr.closeT * 1000).toISOString(), timeframe: tr.tf || "H4",
       session: (() => { try { return getSession(new Date(tr.openT * 1000).toISOString()); } catch (e) { return undefined; } })(),
       entryPrice: +tr.entry.toFixed(5), stopLoss: tr.slOff ? null : +(tr.sl0 ?? tr.sl).toFixed(5), takeProfit: tr.tpOff ? null : +tr.tp.toFixed(5), exitPrice: +tr.exit.toFixed(5),
-      resultR: tvIsBE(tr) ? 0 : +tr.r.toFixed(2), resultUsd: +tr.pnl.toFixed(2), status: tr.potential ? "potential" : tvIsBE(tr) ? "breakeven" : "closed",
+      resultR: tvIsBE(tr) ? 0 : +tr.r.toFixed(2), resultUsd: +tr.pnl.toFixed(2), positionSize: tr.potential ? null : +tr.lots.toFixed(2), riskUsd: tr.potential || tr.slOff ? null : +((Math.abs(tr.entry - (tr.sl0 ?? tr.sl)) / TV_PIP) * TV_PIPVAL * tr.lots).toFixed(2), status: tr.potential ? "potential" : tvIsBE(tr) ? "breakeven" : "closed",
       tags: [...new Set([...pd.map((x) => x.pd), ...((tr.form || {}).concepts || []), ...((tr.form || {}).targets || []).map((x) => "Target " + x)])].filter(Boolean), notes: (tr.form || {}).note || null,
       rules: { backtest: true, replay: true, utc: true, disc: tr.disc || null, ...(tr.retryOf ? { retry: true, retryOf: tr.retryOf } : {}), ...(tr.potential ? { potential: true } : {}), ...((curSess() || {}).strat ? { strat: curSess().strat.txt, stratOk: tvStratCheck(curSess().strat.conds, (tr.pd || []).map((x) => ({ pd: x.pd, tf: x.tf }))).every((x) => x.ok) } : {}), savedAt: tr.savedAt || (tr.savedAt = Date.now()), session: title, tradeNo: dispNo(tr), rr: +(Math.abs(tr.tp - tr.entry) / Math.abs(tr.entry - (tr.sl0 ?? tr.sl))).toFixed(2), exitReason: tr.reason, check: tr.chk || null, form: tr.form ? { trend: tr.form.trend, weekly: tr.form.weekly, dir: tr.form.dir } : null, targets: (tr.form || {}).targets || [], pdArrays: pd, tfSetups, draws: tr.drawSnap || [], post: tr.post || null, sims: tr.sims || null, alt: tr.potential ? null : tr.alt || (tr.alt = altOf(tr)) },
     };
@@ -2808,7 +2826,7 @@ function BacktestLab0({ onSave, onDelete, appTrades = [], getApp }) {
       else { let hk = -1; for (let i = 0; i < R.trades.length; i++) { const tr = R.trades[i]; if (tr.status === "closed" && (!R.cfg.showClosed || tr.hidden)) continue; const B = tradeBox(tr); if (!B || B.ye == null) continue; if (p.x >= B.x1 - 6 && p.x <= B.x2 + 6 && p.y >= Math.min(B.ys, B.yt) - 8 && p.y <= Math.max(B.ys, B.yt) + 8) { hk = i; break; } } if (hk !== R.hovK) { R.hovK = hk; R.dirty = true; } }
       if ((R.dragS || R.drag) && R.minis) R.minis.forEach((m) => m.redraw());
       if (R.drag) {
-        e.stopPropagation(); e.preventDefault(); const pr = yToP(p.y); const { tr, kind } = R.drag; if (pr === null) return;
+        e.stopPropagation(); e.preventDefault(); let pr = yToP(p.y); const { tr, kind } = R.drag; if (pr === null) return; if (kind === "sl" || kind === "tp") pr = lvlOk(tr, kind, pr);
         if (kind === "tp" && (pr - tr.entry) * tr.side > 0) tr.tp = pr;
         if (kind === "sl" && (tr.entry - pr) * tr.side > 0) { tr.sl = pr;
           /* voir slPlaced : tant qu'aucune bougie n'a passé, c'est ton vrai SL de départ */
@@ -2817,7 +2835,7 @@ function BacktestLab0({ onSave, onDelete, appTrades = [], getApp }) {
           const D = R.drag; const t = xToT(p.x);
           if (D.t0 == null) { D.t0 = t; D.p0 = pr; D.a0 = tr.anchorT ?? (tr.status === "pending" ? tr.placedT : tr.openT); D.e0 = tr.endT; D.en0 = tr.entry; D.sl0 = tr.sl; D.tp0 = tr.tp; }
           if (t !== null && D.t0 !== null) { const dt = t - D.t0; tr.anchorT = D.a0 + dt; if (D.e0 != null) tr.endT = D.e0 + dt; }
-          if (tr.status === "pending") { const d = pr - D.p0; tr.entry = D.en0 + d; tr.sl = D.sl0 + d; tr.tp = D.tp0 + d; tr.sl0 = tr.sl; }
+          if (tr.status === "pending") { const d = pr - D.p0; tr.entry = D.en0 + d; tr.sl = D.sl0 + d; tr.tp = D.tp0 + d; tr.sl0 = tr.sl; pendType(tr); }
         }
         if (kind === "end") { const t = xToT(p.x); if (t !== null) tr.endT = t; }
         return;
@@ -3486,7 +3504,7 @@ function BacktestLab0({ onSave, onDelete, appTrades = [], getApp }) {
                 </div>
                 {bt(1)}
               </div>
-              {!propS && (() => { const cl = R.trades.filter((t) => t.status === "closed" && !t.bot && !t.sim), be = cl.filter((t) => tvIsBE(t)).length, w = cl.filter((t) => t.pnl > 0 && !tvIsBE(t)).length, rs = cl.reduce((a, t) => a + (t.r || 0), 0); return <div className="tnum" style={{ display: "flex", justifyContent: "space-between", padding: "0 10px 9px", fontSize: 12, color: mu }}><span>{tvMoney(balance())}</span><span>{cl.length} trade{cl.length > 1 ? "s" : ""}{cl.length ? `, ${Math.round((w / cl.length) * 100)} % gagnés` : ""}</span><b style={{ color: rs > 0 ? G : rs < 0 ? Rd : mu }}>{rs >= 0 ? "+" : "−"}{Math.abs(rs).toFixed(2)} R</b></div>; })()}</>}
+              {!propS && (() => { const cl = R.trades.filter((t) => t.status === "closed" && !t.bot && !t.sim && !t.real && !t.potential), be = cl.filter((t) => tvIsBE(t)).length, w = cl.filter((t) => t.pnl > 0 && !tvIsBE(t)).length, rs = cl.reduce((a, t) => a + (t.r || 0), 0); return <div className="tnum" style={{ display: "flex", justifyContent: "space-between", padding: "0 10px 9px", fontSize: 12, color: mu }}><span>{tvMoney(balance())}</span><span>{cl.length} trade{cl.length > 1 ? "s" : ""}{cl.length ? `, ${Math.round((w / cl.length) * 100)} % gagnés` : ""}</span><b style={{ color: rs > 0 ? G : rs < 0 ? Rd : mu }}>{rs >= 0 ? "+" : "−"}{Math.abs(rs).toFixed(2)} R</b></div>; })()}</>}
             </div>; }} />}
           {/* boutons de l'échelle : A = ajustement auto, » = revenir aux dernières bougies */}
           <div style={{ position: "absolute", right: 4, bottom: 32, zIndex: 6, display: "flex", gap: 4 }}>
@@ -4117,7 +4135,7 @@ function TvWeekRecap({ R, wk, onClose, onNext, onAnalyse }) {
   useEffect(() => { const h = () => tick((x) => x + 1); window.addEventListener("tjp-bt-reviewed", h); return () => window.removeEventListener("tjp-bt-reviewed", h); }, []);
   const save = (f) => setAll((o) => { const n = { ...o, [nextKey]: f({ bias: {}, note: "", ...(o[nextKey] || {}) }) }; tvWkSave(n); return n; });
   const t0 = Date.parse(tvWeekMonday(wk.y, wk.w) + "T00:00:00Z") / 1000 - 6 * 3600, t1 = t0 + 7 * 86400;
-  const L = R.trades.filter((t) => t.status === "closed" && !t.bot && !t.sim && t.closeT >= t0 && t.closeT < t1).sort((a, b) => a.openT - b.openT);
+  const L = R.trades.filter((t) => t.status === "closed" && !t.bot && !t.sim && !t.real && !t.potential && t.closeT >= t0 && t.closeT < t1).sort((a, b) => a.openT - b.openT);
   const pnl = L.reduce((a, t) => a + t.pnl, 0), rs = L.reduce((a, t) => a + (t.r || 0), 0), w = L.filter((t) => t.pnl > 0 && !tvIsBE(t)).length, l = L.filter((t) => t.pnl < 0 && !tvIsBE(t)).length;
   const days = ["Lun", "Mar", "Mer", "Jeu", "Ven"].map((n, i) => ({ n, v: L.filter((t) => (tvNyDow(t.closeT) + 6) % 7 === i).reduce((a, t) => a + t.pnl, 0) })); const mx = Math.max(1, ...days.map((d) => Math.abs(d.v)));
   const B = (cur.bias || {})[pair] || {};
@@ -7976,7 +7994,7 @@ function TradeFormV2({ initial, appSettings, onCancel, onSave, trades }) {
       screenshotBefore: shotBefore, screenshotAfter: shotAfter,
       confidenceLevel: conf || gradeToLevel(grade) || initial?.confidenceLevel || 0,
       mistakes: mist, positives: pos, verdict: verd,
-      rules: { ...(initial?.rules || {}), form: { ...(initial?.rules?.form || {}), trend: qf.trend, weekly: qf.weekly }, tfSetups: tfRows.filter((r) => r.setups.length), grade, conf, kz: kzM || null,
+      rules: { ...(initial?.rules || {}), ...(initial?.rules?.backtest ? { hand: true } : {}), form: { ...(initial?.rules?.form || {}), trend: qf.trend, weekly: qf.weekly }, tfSetups: tfRows.filter((r) => r.setups.length), grade, conf, kz: kzM || null,
         ...(checkItems.length ? { checks, checkAll: checkItems.every((x) => checks.includes(x)) } : {}),
         clean: clean && !mist.length, reviewed: !!(mist.length || pos.length || (clean && !mist.length) || verd) || !!initial?.rules?.reviewed },
     });
@@ -12949,7 +12967,9 @@ export default function TradingJournalApp() {
     /* un trade ré-enregistré par le replay (analyse remplie plus tard, trade simulé qui se ferme…) garde sa photo, sa revue, son verdict et ses tags ajoutés à la main */
     const prev = tradesRef.current.find((x) => x.id === t.id), clean = (o) => Object.fromEntries(Object.entries(o || {}).filter(([, v]) => v !== undefined && v !== null));
     const pr = (prev && prev.rules) || {}, auto = pr.autoTags || (prev && prev.tags) || [];
-    const merged = { ...(prev || {}), ...(prev ? clean(t) : t), ...(prev ? { tags: [...new Set([...(t.tags || []), ...(prev.tags || []).filter((x) => !auto.includes(x))])], rules: { ...pr, ...clean(t.rules) } } : {}), accountId: BT_ACC, updatedAt: Date.now() };
+    /* résultat corrigé à la main dans le formulaire : le replay ne l'écrase plus */
+    const hand = prev && prev.rules && prev.rules.hand ? Object.fromEntries(["entryPrice", "stopLoss", "takeProfit", "exitPrice", "resultR", "resultUsd", "status", "positionSize", "riskUsd", "direction", "notes"].filter((k) => prev[k] !== undefined).map((k) => [k, prev[k]])) : {};
+    const merged = { ...(prev || {}), ...(prev ? clean(t) : t), ...hand, ...(prev ? { tags: [...new Set([...(t.tags || []), ...(prev.tags || []).filter((x) => !auto.includes(x))])], rules: { ...pr, ...clean(t.rules) } } : {}), accountId: BT_ACC, updatedAt: Date.now() };
     const list = [merged, ...tradesRef.current.filter((x) => x.id !== t.id)];
     tradesRef.current = list; setTrades(list); writeLocalSoon(list); persist(merged, true); /* écriture locale différée : pas de gel pendant le replay */
   };
