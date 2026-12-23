@@ -232,10 +232,10 @@ function KillzoneBanner({ part = "all", trades = [] }) {
       )}
 
       {/* 3 sessions en direct dans le header */}
-      {part !== "news" && (() => { const Z = [{ n: "Asia", s: 20 * 60, e: 24 * 60, col: "#F59E0B" }, { n: "London", s: 2 * 60, e: 5 * 60, col: "#3B82F6" }, { n: "New York", s: 8 * 60 + 30, e: 11 * 60, col: "#EF4444", pm: [13 * 60 + 30, 16 * 60] }];
+      {part !== "news" && (() => { const list = part === "list"; const Z = [{ n: "Asia", s: 20 * 60, e: 24 * 60, col: "#F59E0B" }, { n: "London", s: 2 * 60, e: 5 * 60, col: "#3B82F6" }, { n: "New York", s: 8 * 60 + 30, e: 11 * 60, col: "#EF4444", pm: [13 * 60 + 30, 16 * 60] }];
         const st = (z) => { if (isWeekend) return { k: "off" }; const rng = [[z.s, z.e], ...(z.pm ? [z.pm] : [])]; const on = rng.find(([a2, b2]) => ny.min >= a2 && ny.min < b2); if (on) return { k: "live", left: on[1] - ny.min, p: (ny.min - on[0]) / (on[1] - on[0]) }; const nx = rng.map(([a2]) => (a2 - ny.min + 1440) % 1440).sort((x, y) => x - y)[0]; return { k: "next", in: nx }; };
-        return <div className="kz-head" style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", justifyContent: "flex-start", gap: 0, overflow: "hidden", padding: "0 0 0 16px" }}>
-          <div className="mobile-only" style={{ display: "flex", gap: 8, alignItems: "center" }}>{Z.map((z) => { const S = st(z); const live = S.k === "live"; return <button key={z.n} onClick={() => setPop(pop === z.n ? null : z.n)} aria-label={"Session " + z.n} style={{ position: "relative", background: "none", border: "none", padding: 2, cursor: "pointer", display: "flex", opacity: live || pop === z.n ? 1 : 0.55 }}><SessionFlag name={z.n} size={24} />{live && <span style={{ position: "absolute", right: 0, bottom: 0, width: 8, height: 8, borderRadius: 9, background: "#22C55E", border: `2px solid ${C.sidebar}` }} />}</button>; })}</div>
+        return <div className={list ? "kz-list" : "kz-head"} style={list ? { display: "flex", flexDirection: "column" } : { flex: 1, minWidth: 0, display: "flex", alignItems: "center", justifyContent: "flex-start", gap: 0, overflow: "hidden", padding: "0 0 0 16px" }}>
+          <div className={list ? "never" : "mobile-only"} style={{ display: "flex", gap: 8, alignItems: "center" }}>{Z.map((z) => { const S = st(z); const live = S.k === "live"; return <button key={z.n} onClick={() => setPop(pop === z.n ? null : z.n)} aria-label={"Session " + z.n} style={{ position: "relative", background: "none", border: "none", padding: 2, cursor: "pointer", display: "flex", opacity: live || pop === z.n ? 1 : 0.55 }}><SessionFlag name={z.n} size={24} />{live && <span style={{ position: "absolute", right: 0, bottom: 0, width: 8, height: 8, borderRadius: 9, background: "#22C55E", border: `2px solid ${C.sidebar}` }} />}</button>; })}</div>
           {pop && (() => { const z = Z.find((x) => x.n === pop); const S = st(z); const city = { Asia: ["Tokyo", "Asia/Tokyo"], London: ["Londres", "Europe/London"], "New York": ["New York", "America/New_York"] }[z.n];
             const L = trades.filter((t) => t.status !== "open" && String(sessOfT(t)).startsWith(z.n === "New York" ? "New York" : z.n)); const w = L.filter((t) => (t.resultUsd || 0) > 0).length, lo = L.filter((t) => (t.resultUsd || 0) < 0).length, u = L.reduce((a2, t) => a2 + (t.resultUsd || 0), 0);
             const row = (l, v, c2) => <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", padding: "9px 0", borderTop: `1px solid ${C.border}` }}><span style={{ color: C.textMuted, fontSize: 13 }}>{l}</span><b className="tnum" style={{ fontSize: 15, color: c2 || C.text }}>{v}</b></div>;
@@ -249,10 +249,10 @@ function KillzoneBanner({ part = "all", trades = [] }) {
                 {row("Résultat", L.length ? fmtUsdSigned(u) : "—", u > 0 ? C.teal : u < 0 ? C.red : null)}
               </div></>; })()}
           {Z.map((z, i) => { const S = st(z); const live = S.k === "live"; /* session : drapeau, nom, temps restant */
-            return <button key={z.n} onClick={() => setPop(pop === z.n ? null : z.n)} title={live ? "Ferme dans " + fmt(S.left) : S.k === "off" ? "Fermé" : "Ouvre à " + th(z.s)} className="desktop-only kz-it" style={{ alignItems: "center", gap: 9, padding: "4px 0", marginLeft: i ? 26 : 0, border: "none", background: "none", fontFamily: "inherit", color: C.text, whiteSpace: "nowrap", cursor: "pointer" }}>
+            return <button key={z.n} onClick={() => setPop(pop === z.n ? null : z.n)} title={live ? "Ferme dans " + fmt(S.left) : S.k === "off" ? "Fermé" : "Ouvre à " + th(z.s)} className={list ? "" : "desktop-only kz-it"} style={{ ...(list ? { display: "flex", width: "100%", minHeight: 44 } : null), alignItems: "center", gap: list ? 11 : 9, padding: "4px 0", marginLeft: i && !list ? 26 : 0, border: "none", background: "none", fontFamily: "inherit", color: C.text, whiteSpace: "nowrap", cursor: "pointer" }}>
               <span style={{ display: "inline-flex", opacity: live ? 1 : 0.6 }}><SessionFlag name={z.n} size={20} /></span>
-              <span style={{ fontSize: 14, fontWeight: 650, color: live ? C.text : C.textSecondary }}>{z.n}</span>
-              <span className={"tnum" + (live ? "" : " kz-t")} style={{ fontSize: 13.5, fontWeight: 600, color: live ? C.teal : C.textMuted }}>{S.k === "off" ? "fermé" : live ? "ouvert, " + fmt(S.left) : "dans " + fmt(S.in)}</span>
+              <span style={{ fontSize: list ? 15.5 : 14, fontWeight: list ? 500 : 650, color: live || list ? C.text : C.textSecondary }}>{z.n}</span>
+              <span className={"tnum" + (live || list ? "" : " kz-t")} style={{ marginLeft: list ? "auto" : 0, fontSize: list ? 15 : 13.5, fontWeight: 600, color: live ? C.teal : C.textMuted }}>{S.k === "off" ? "fermé" : live ? "ouvert, " + fmt(S.left) : "dans " + fmt(S.in)}</span>
             </button>; })}
           {sb && <span className="desktop-only" style={{ fontSize: 12, color: C.text, background: C.card, marginLeft: 16, whiteSpace: "nowrap", flexShrink: 0, padding: "5px 10px", borderRadius: 8, fontWeight: 650, display: "inline-flex", alignItems: "center", gap: 4 }}><Zap size={12} /> {sb.name}</span>}
         </div>; })()}
@@ -478,23 +478,25 @@ const THEMES = {
     purple: "#14191B", purpleDim: "rgba(20,25,27,0.08)", purpleBright: "#14191B", on: "#FFFFFF",
     amber: "#A86A00", amberDim: "rgba(168,106,0,0.10)",
     up: "#4ECDA0", down: "#14191B", wick: "#14191B",
+    cal: { w: ["#CDE8DD", "#7CC7AA", "#07875F"], wf: ["#14191B", "#14191B", "#FFFFFF"], l: "#F3B4B9", lf: "#14191B", be: "#DCE2E0", bf: "#14191B" },
   },
-  /* sombre : graphite légèrement vert, assez clair pour que les surfaces se distinguent */
+  /* sombre : bleu nuit. Gain = bleu, perte = orange (lisible aussi pour les daltoniens) */
   dark: {
-    bg: "#171C1F", sidebar: "#12171A",
-    sidebarText: "#EDF1F0", sidebarTextDim: "#8E9A98",
-    sidebarBorder: "#232A2E", sidebarHover: "#232A2E",
-    card: "#1F262A", cardHover: "#262E32", cardShadow: "none",
-    top: "#171C1F", topBorder: "#262E32", topHover: "#262E32", topText: "#EDF1F0", topTextDim: "#8E9A98",
-    border: "#2D363B", borderLight: "#46525A",
-    inputBg: "#1A2023",
-    focusBorder: "#EDF1F0", focusShadow: "0 0 0 3px rgba(237,241,240,0.14)",
-    text: "#EDF1F0", textSecondary: "#B4BFBD", textMuted: "#8A9694",
-    teal: "#4ECDA0", tealDim: "rgba(78,205,160,0.12)",
-    red: "#FF7B7F", redDim: "rgba(255,123,127,0.12)",
-    purple: "#EDF1F0", purpleDim: "rgba(237,241,240,0.11)", purpleBright: "#EDF1F0", on: "#14191B",
-    amber: "#F2BD4B", amberDim: "rgba(242,189,75,0.12)",
-    up: "#4ECDA0", down: "#EDF1F0", wick: "#9FACA9",
+    bg: "#10182B", sidebar: "#18223A",
+    sidebarText: "#F2F4FA", sidebarTextDim: "#A5B0CC",
+    sidebarBorder: "#26324F", sidebarHover: "#26324F",
+    card: "#18223A", cardHover: "#1F2B48", cardShadow: "none",
+    top: "#10182B", topBorder: "#1F2B48", topHover: "#18223A", topText: "#F2F4FA", topTextDim: "#A5B0CC",
+    border: "#2A3654", borderLight: "#465680",
+    inputBg: "#121B30",
+    focusBorder: "#8FB0FF", focusShadow: "0 0 0 3px rgba(143,176,255,0.18)",
+    text: "#F2F4FA", textSecondary: "#C6CFE5", textMuted: "#A5B0CC",
+    teal: "#8FB0FF", tealDim: "rgba(143,176,255,0.14)",
+    red: "#F19A70", redDim: "rgba(241,154,112,0.14)",
+    purple: "#F2F4FA", purpleDim: "rgba(242,244,250,0.10)", purpleBright: "#F2F4FA", on: "#10182B",
+    amber: "#F3CF72", amberDim: "rgba(243,207,114,0.13)",
+    up: "#8FB0FF", down: "#F2F4FA", wick: "#A5B0CC",
+    cal: { w: ["#34549F", "#4A73DD", "#8FB0FF"], wf: ["#FFFFFF", "#FFFFFF", "#10182B"], l: "#E58A5E", lf: "#10182B", be: "#2B3754", bf: "#F2F4FA" },
   },
 };
 
@@ -513,14 +515,14 @@ function applyTheme(isDark) {
 
 
 const FONT = {
-  base: "'Archivo', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif",
+  base: "'Figtree', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif",
 };
 
 function GlobalStyle() {
   // Nécessaire pour que env(safe-area-inset-*) fonctionne sur Safari iOS
   React.useEffect(() => {
-    /* police du site : Archivo (chiffres larges et alignés) */
-    if (!document.getElementById("tjp-font")) { const l = document.createElement("link"); l.id = "tjp-font"; l.rel = "stylesheet"; l.href = "https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,400..800&display=swap"; document.head.appendChild(l); }
+    /* police du site : Figtree */
+    if (!document.getElementById("tjp-font")) { const l = document.createElement("link"); l.id = "tjp-font"; l.rel = "stylesheet"; l.href = "https://fonts.googleapis.com/css2?family=Figtree:wght@400..800&display=swap"; document.head.appendChild(l); }
   }, []);
   React.useEffect(() => { const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = C.top; });
   React.useEffect(() => {
@@ -735,6 +737,21 @@ function GlobalStyle() {
       }
 
       /* ---- Trade detail : vraie disposition "étude de cas" deux colonnes sur grand écran ---- */
+      .top-nav, .top-new { display: none; }
+      @media (min-width: 1025px) { .sidebar-full, .sidebar-spacer, .topbar-safe .kz-head { display: none !important; } .top-nav { display: flex; align-items: center; gap: 2px; flex: 1; min-width: 0; } .top-new.on { display: inline-flex; } .topbar-safe { padding: 12px 24px !important; } .tf2-bar { left: 0 !important; } }
+      .top-nav button.tn { min-height: 44px; padding: 0 13px; border: none; background: none; font: 500 15.5px/1 inherit; font-family: inherit; color: ${C.topTextDim}; cursor: pointer; white-space: nowrap; } .top-nav button.tn:hover, .top-nav button.tn[aria-current] { color: ${C.topText}; } @media (min-width: 1025px) and (max-width: 1180px) { .top-nav button.tn { padding: 0 9px; font-size: 14.5px; } }
+      /* ---- accueil : compte à gauche, mois à droite ---- */
+      .hm { display: grid; grid-template-columns: minmax(330px, 384px) minmax(0, 1fr); grid-template-areas: "a m" "x m"; grid-template-rows: auto 1fr; margin: -22px -16px 0; min-height: calc(100vh - 69px); }
+      .hm-x { grid-area: x; background: ${C.card}; padding: 0 20px 40px; } .hm-a { grid-area: a; background: ${C.card}; padding: 34px 36px 36px; display: flex; flex-direction: column; gap: 32px; } .hm-m { grid-area: m; padding: 30px 36px 40px; min-width: 0; }
+      .hm-num { font-size: clamp(40px, 3.7vw, 54px); font-weight: 600; letter-spacing: -0.045em; line-height: 1; white-space: nowrap; }
+      .hm-k { display: grid; grid-template-columns: 1fr 1fr; gap: 24px 18px; }
+      .mc { display: grid; grid-template-columns: repeat(var(--c, 5), minmax(0, 1fr)); gap: 10px; }
+      .mc-d { border: none; font-family: inherit; text-align: left; border-radius: 14px; padding: 12px 15px 13px; min-height: clamp(92px, 12.6vh, 132px); display: flex; flex-direction: column; justify-content: space-between; } .mc-n { font-size: 15px; } .mc-v { font-size: clamp(17px, 1.75vw, 25px); font-weight: 600; letter-spacing: -0.03em; white-space: nowrap; }
+      button.mc-d { cursor: pointer; } @media (hover: hover) { button.mc-d:hover { filter: brightness(1.08); } }
+      .hm-b { margin-top: 34px; } @media (max-width: 1240px) { .mc-t { display: none; } }
+      @media (max-width: 1024px) { .hm { grid-template-columns: minmax(0, 1fr); grid-template-areas: "a" "m" "x"; grid-template-rows: none; min-height: 0; } .hm-x { background: none; padding: 0 16px 30px; } .topbar-safe.home .kz-head { visibility: hidden; } .hm-a { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); padding: 28px 24px; gap: 28px 36px; } .hm-new { display: none !important; } .hm-m { padding: 26px 16px 30px; } }
+      @media (max-width: 600px) { .hm { margin: -22px -14px 0; } .hm-x { padding: 0 14px 20px; } .kz-list { display: none !important; } .topbar-safe.home .kz-head { visibility: visible; } .hm-a { grid-template-columns: minmax(0, 1fr); padding: 24px 18px 22px; gap: 24px; } .hm-num { font-size: 46px; } .hm-k { grid-template-columns: repeat(4, auto); justify-content: space-between; gap: 10px; } .hm-k .hv { font-size: 20px !important; } .hm-k .hl { font-size: 12.5px !important; } .hm-m { padding: 24px 14px 20px; }
+        .mc { gap: 6px; } .mc-d { min-height: 66px; padding: 8px 8px 9px; border-radius: 10px; } .mc-n { font-size: 13px; } .mc-v { font-size: 15px; } .mc.c7 .mc-v { font-size: 11.5px; } .mc.c7 .mc-d { padding: 7px 4px 8px 5px; } }
       .trade-detail-layout { display: flex; flex-direction: column; gap: 14px; }
       .trade-detail-col-left, .trade-detail-col-right { min-width: 0; }
       @media (min-width: 1025px) {
@@ -5025,7 +5042,7 @@ function NotesPage({ settings, setSettings }) {
 }
 
 const NAV_ITEMS = [
-  { id: "dashboard", label: "Dashboard", short: "Home", icon: LayoutGrid, g: "" },
+  { id: "dashboard", label: "Accueil", short: "Accueil", icon: LayoutGrid, g: "" },
   { id: "trades", label: "Trades", short: "Trades", icon: NotebookPen, g: "" },
   { id: "calculator", label: "Calculatrice", short: "Calcul", icon: Calculator, g: "" },
   { id: "stats", label: "Statistiques", short: "Stats", icon: BarChart3, g: "", also: ["erreurs", "calendar", "rejoues", "revue", "galerie"] },
@@ -5661,7 +5678,7 @@ function getS() { return {
    TOP BAR — sélecteur de période façon TradeZella
    ============================================================================ */
 
-function TopBar({ title, isDark, onToggleTheme, onCalendar, onCoach, accounts, activeAccountId, onSwitchAccount, onHome, currentBalance, onRefresh, cumulMode, setCumulMode, trades = [], allTrades = [] }) {
+function TopBar({ title, isDark, onToggleTheme, onCalendar, onCoach, accounts, activeAccountId, onSwitchAccount, onHome, currentBalance, onRefresh, cumulMode, setCumulMode, trades = [], allTrades = [], view, setView, onNewTrade }) {
   const [showAccounts, setShowAccounts] = useState(false);
   const activeAccount = accounts?.find(a => a.id === activeAccountId) || accounts?.[0];
 
@@ -5669,12 +5686,14 @@ function TopBar({ title, isDark, onToggleTheme, onCalendar, onCoach, accounts, a
   const typeLabels = { real: "Réel", demo: "Démo", challenge: "Challenge" };
 
   return (
-    <div className="topbar-safe" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "10px 16px", borderBottom: `1px solid ${C.topBorder}`, background: C.top, gap: 8, minWidth: 0, position: "relative" }}>
+    <div className={"topbar-safe" + (view === "dashboard" ? " home" : "")} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "10px 16px", borderBottom: `1px solid ${C.topBorder}`, background: C.top, gap: 8, minWidth: 0, position: "relative" }}>
 
       {/* Logo + Emeieks Trade → cliquable accueil */}
       <button onClick={onHome} className="mobile-only" style={{ display: "flex", alignItems: "center", background: "none", border: "none", cursor: "pointer", padding: 0, flexShrink: 0 }} aria-label="Accueil">
         <EmeieksLogo size={28} ink={C.topText} />
       </button>
+      {setView && <nav className="top-nav" aria-label="Menu"><button onClick={onHome} aria-label="Accueil" style={{ display: "inline-flex", alignItems: "center", gap: 10, minHeight: 44, padding: 0, marginRight: 20, border: "none", background: "none", cursor: "pointer", fontFamily: "inherit", fontSize: 18, fontWeight: 700, letterSpacing: -0.4, color: C.topText }}><EmeieksLogo size={28} ink={C.topText} />Emeieks</button>
+        {NAV_ITEMS.map((it) => { const on = view === it.id || (it.also || []).includes(view) || (it.id === "trades" && ["tradeForm", "tradeDetail"].includes(view)); return <button key={it.id} className="tn" aria-current={on ? "page" : undefined} onClick={() => setView(it.id)}>{it.label}</button>; })}</nav>}
       <KillzoneBanner part="ticker" trades={trades} />
       <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
 
@@ -5739,6 +5758,7 @@ function TopBar({ title, isDark, onToggleTheme, onCalendar, onCoach, accounts, a
         <button className="desktop-only" onClick={onCoach} style={{ ...btn.icon, background: C.topHover, borderColor: C.topBorder }} title="IA Coach">
           <Brain size={15} strokeWidth={1.8} color={C.topTextDim} />
         </button>
+        {onNewTrade && <button className={"top-new" + (view === "dashboard" ? "" : " on")} onClick={onNewTrade} style={{ alignItems: "center", minHeight: 40, padding: "0 16px", marginLeft: 4, border: "none", borderRadius: 10, background: C.purple, color: C.on, fontFamily: "inherit", fontSize: 14, fontWeight: 650, cursor: "pointer", whiteSpace: "nowrap" }}>Nouveau trade</button>}
       </div>
     </div>
   );
@@ -5825,46 +5845,46 @@ function ScoreCard({ closed }) {
   const col = S.score >= 70 ? C.teal : S.score >= 45 ? C.amber : C.red;
   return <Card style={{ padding: "16px 18px", marginBottom: 14 }}>
     <div className="score-grid" style={{ display: "grid", gridTemplateColumns: "minmax(300px, 1fr) 1.3fr", gap: 16, alignItems: "center" }}>
-      <div style={{ height: 250 }}><ResponsiveContainer width="100%" height="100%"><RadarChart data={S.m.map(([n, v]) => ({ n: n.replace("Gain / perte moyen", "Gain/perte"), v: Math.round(v) }))} outerRadius="62%" margin={{ top: 10, right: 40, bottom: 10, left: 40 }}><PolarGrid stroke={C.border} /><PolarAngleAxis dataKey="n" tick={{ fill: C.textMuted, fontSize: 10 }} /><PolarRadiusAxis domain={[0, 100]} tick={false} axisLine={false} /><Radar dataKey="v" stroke={C.purpleBright} fill={C.purple} fillOpacity={0.35} /></RadarChart></ResponsiveContainer></div>
+      <div style={{ height: 250 }}><ResponsiveContainer width="100%" height="100%"><RadarChart data={S.m.map(([n, v]) => ({ n: n.replace("Gain / perte moyen", "Gain/perte"), v: Math.round(v) }))} outerRadius="62%" margin={{ top: 10, right: 40, bottom: 10, left: 40 }}><PolarGrid stroke={C.border} /><PolarAngleAxis dataKey="n" tick={{ fill: C.textMuted, fontSize: 10 }} /><PolarRadiusAxis domain={[0, 100]} tick={false} axisLine={false} /><Radar dataKey="v" stroke={C.teal} fill={C.teal} fillOpacity={0.28} /></RadarChart></ResponsiveContainer></div>
       <div>
         <CardLabel>Score de performance</CardLabel>
         <div style={{ display: "flex", alignItems: "baseline", gap: 8, margin: "4px 0 10px" }}><span className="tnum" style={{ fontSize: 40, fontWeight: 700, color: col, lineHeight: 1 }}>{S.score}</span><span style={{ color: C.textMuted, fontWeight: 600 }}>/ 100</span></div>
-        <div style={{ height: 8, borderRadius: 99, background: `linear-gradient(90deg, ${C.red}, ${C.amber}, ${C.teal})`, position: "relative", marginBottom: 14 }}><span style={{ position: "absolute", left: `calc(${S.score}% - 6px)`, top: -3, width: 12, height: 14, borderRadius: 4, background: "#fff", boxShadow: "0 1px 4px rgba(0,0,0,.4)" }} /></div>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))", gap: "6px 14px" }}>{S.m.map(([n, v, w, raw]) => <div key={n} style={{ display: "flex", justifyContent: "space-between", fontSize: 12.5 }}><span style={{ color: C.textMuted }}>{n}</span><span className="tnum" style={{ fontWeight: 700 }}>{raw} <span style={{ color: v >= 70 ? C.teal : v >= 45 ? C.amber : C.red, fontWeight: 600 }}>· {Math.round(v)}</span></span></div>)}</div>
+        <div style={{ height: 8, borderRadius: 99, background: C.border, marginBottom: 14 }}><div style={{ width: S.score + "%", height: 8, borderRadius: 99, background: col }} /></div>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))", gap: "8px 24px" }}>{S.m.map(([n, v, w, raw]) => <div key={n} style={{ display: "flex", justifyContent: "space-between", fontSize: 12.5 }}><span style={{ color: C.textMuted }}>{n}</span><span className="tnum" style={{ fontWeight: 700 }}>{raw} <span style={{ color: v >= 70 ? C.teal : v >= 45 ? C.amber : C.red, fontWeight: 600 }}>· {Math.round(v)}</span></span></div>)}</div>
       </div>
     </div>
   </Card>;
 }
 /* courbe du compte : une ligne nette, le solde de départ en repère, valeur du jour au survol */
-function EquityLine({ closed, start }) {
+function EquityLine({ closed, start, mini }) {
   const ref = useRef(null); const [w, setW] = useState(0); const [hi, setHi] = useState(null);
   useEffect(() => { const el = ref.current; if (!el) return; const f = () => setW(el.clientWidth); f(); if (typeof ResizeObserver === "undefined") return; const ro = new ResizeObserver(f); ro.observe(el); return () => ro.disconnect(); }, []);
   const S0 = Number(start) || 0;
   const pts = useMemo(() => { const L = [...(closed || [])].filter((t) => t.entryTime && !isNaN(new Date(t.entryTime))).sort((a, b) => new Date(a.entryTime) - new Date(b.entryTime)); const out = [{ d: null, v: S0, p: 0, n: 0 }]; let bal = S0;
     for (const t of L) { const d = new Date(t.entryTime), k = d.toDateString(), u = Number(t.resultUsd) || 0; bal += u; const c = out[out.length - 1]; if (c.k === k) { c.v = bal; c.p += u; c.n++; } else out.push({ k, d, v: bal, p: u, n: 1 }); } return out; }, [closed, S0]);
-  if (pts.length < 2) return <div ref={ref} style={{ padding: "46px 24px 54px", color: C.textMuted, fontSize: 15 }}>Ajoute ton premier trade pour voir la courbe de ton compte.</div>;
-  const H = w && w < 600 ? 220 : 280, padL = 0, padR = w < 600 ? 16 : 24, top = 34, bot = 32, vs = pts.map((x) => x.v), lo0 = Math.min(...vs), hi0 = Math.max(...vs), pad = (hi0 - lo0) * 0.08 || Math.max(1, hi0 * 0.01), lo = lo0 - pad, hg = hi0 + pad;
+  if (pts.length < 2) return <div ref={ref} style={{ padding: mini ? "28px 0 0" : "46px 24px 54px", color: C.textMuted, fontSize: 15 }}>Ajoute ton premier trade pour voir la courbe de ton compte.</div>;
+  const H = mini ? 168 : w && w < 600 ? 220 : 280, padL = mini ? 2 : 0, padR = mini ? 8 : w < 600 ? 16 : 24, top = 34, bot = mini ? 24 : 32, vs = pts.map((x) => x.v), lo0 = Math.min(...vs), hi0 = Math.max(...vs), pad = (hi0 - lo0) * 0.08 || Math.max(1, hi0 * 0.01), lo = lo0 - pad, hg = hi0 + pad;
   const X = (i) => padL + (i / (pts.length - 1)) * (w - padL - padR), Y = (v) => top + (1 - (v - lo) / (hg - lo)) * (H - top - bot);
   /* courbe douce qui ne dépasse jamais les vraies valeurs */
   const P = pts.map((q, i) => [X(i), Y(q.v)]), n = P.length, m = []; const sl = P.slice(1).map((q, i) => (q[1] - P[i][1]) / ((q[0] - P[i][0]) || 1)); for (let i = 0; i < n; i++) m.push(i === 0 ? sl[0] : i === n - 1 ? sl[n - 2] : sl[i - 1] * sl[i] <= 0 ? 0 : (2 * sl[i - 1] * sl[i]) / (sl[i - 1] + sl[i]));
   let D = `M${P[0][0].toFixed(1)},${P[0][1].toFixed(1)}`; for (let i = 1; i < n; i++) { const h = (P[i][0] - P[i - 1][0]) / 3; D += `C${(P[i - 1][0] + h).toFixed(1)},${(P[i - 1][1] + m[i - 1] * h).toFixed(1)} ${(P[i][0] - h).toFixed(1)},${(P[i][1] - m[i] * h).toFixed(1)} ${P[i][0].toFixed(1)},${P[i][1].toFixed(1)}`; }
   const last = pts[n - 1], col = last.v >= S0 ? C.teal : C.red, cur = hi != null ? pts[hi] : null, y0 = Y(S0); const df = (d) => d.toLocaleDateString("fr-FR", { day: "numeric", month: "short" });
-  const nT = Math.min(n - 1, w < 600 ? 3 : 6), tick = [...new Set(Array.from({ length: nT }, (_, k) => 1 + Math.round((k * (n - 2)) / Math.max(1, nT - 1))))];
+  const nT = Math.min(n - 1, mini ? 2 : w < 600 ? 3 : 6), tick = [...new Set(Array.from({ length: nT }, (_, k) => 1 + Math.round((k * (n - 2)) / Math.max(1, nT - 1))))];
   const at = (e) => { const r = ref.current.getBoundingClientRect(); setHi(Math.max(0, Math.min(n - 1, Math.round(((e.clientX - r.left - padL) / (w - padL - padR)) * (n - 1))))); };
   return <div ref={ref} style={{ position: "relative", height: H, marginTop: 10, touchAction: "pan-y" }} onPointerMove={at} onPointerDown={at} onPointerLeave={() => setHi(null)}>
     {w > 0 && <svg width={w} height={H} role="img" aria-label="Évolution du compte" style={{ display: "block" }}>
       <defs><linearGradient id="eqA" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor={col} stopOpacity="0.22" /><stop offset="1" stopColor={col} stopOpacity="0" /></linearGradient></defs>
-      <path d={`${D}L${P[n - 1][0]},${H - bot}L${P[0][0]},${H - bot}Z`} fill="url(#eqA)" />
-      <line x1="0" x2={w} y1={y0} y2={y0} stroke={C.borderLight} strokeDasharray="3 5" /><text className="tnum" x={w - padR} y={y0 > H - bot - 22 ? y0 - 8 : y0 + 17} textAnchor="end" fontSize="12.5" fill={C.textMuted}>Départ {fmtUsd(S0)}</text>
+      <path d={`${D}L${P[n - 1][0]},${H - bot}L${P[0][0]},${H - bot}Z`} fill="url(#eqA)" opacity={mini ? 0 : 1} />
+      <line x1="0" x2={w} y1={y0} y2={y0} stroke={C.borderLight} strokeDasharray="3 5" />{!mini && <text className="tnum" x={w - padR} y={y0 > H - bot - 22 ? y0 - 8 : y0 + 17} textAnchor="end" fontSize="12.5" fill={C.textMuted}>Départ {fmtUsd(S0)}</text>}
       <path d={D} fill="none" stroke={col} strokeWidth="2.4" strokeLinecap="round" />
-      {tick.map((i, k) => <text key={i} x={k === 0 ? Math.max(24, X(i)) : X(i)} y={H - 10} fontSize="12.5" textAnchor={k === 0 ? "start" : k === tick.length - 1 ? "end" : "middle"} fill={C.textMuted}>{df(pts[i].d)}</text>)}
+      {tick.map((i, k) => <text key={i} x={k === 0 ? (mini ? 0 : Math.max(24, X(i))) : X(i)} y={mini ? H - 3 : H - 10} fontSize="12.5" textAnchor={k === 0 ? "start" : k === tick.length - 1 ? "end" : "middle"} fill={C.textMuted}>{df(pts[i].d)}</text>)}
       {cur && <line x1={X(hi)} x2={X(hi)} y1={top - 6} y2={H - bot} stroke={C.borderLight} />}
       <circle cx={X(cur ? hi : n - 1)} cy={Y((cur || last).v)} r="5" fill={col} stroke={C.card} strokeWidth="2.5" />
     </svg>}
     {cur && <div className="tnum" style={{ position: "absolute", top: 0, left: Math.max(8, Math.min(w - 236, X(hi) - 114)), width: 228, boxSizing: "border-box", pointerEvents: "none", textAlign: "center", fontSize: 13.5, fontWeight: 650, whiteSpace: "nowrap" }}>{cur.d ? <>{df(cur.d)}&ensp;{fmtUsd(cur.v)}&ensp;<span style={{ color: cur.p >= 0 ? C.teal : C.red }}>{fmtUsdSigned(cur.p)}</span></> : <>Départ&ensp;{fmtUsd(cur.v)}</>}</div>}
   </div>;
 }
-function Dashboard({ trades, onOpenTrade, setView, onStatusChange, initialBalance = 10000, extra = null, account = null }) {
+function Dashboard({ trades, onOpenTrade, setView, onStatusChange, initialBalance = 10000, extra = null, account = null, onNew = null }) {
   const [period, setPeriod] = useState("tout");
 
   const filteredTrades = useMemo(() => {
@@ -5893,38 +5913,70 @@ function Dashboard({ trades, onOpenTrade, setView, onStatusChange, initialBalanc
   const editGoal = () => { const m = window.prompt("Objectif du mois (en R) :", goal.monthR); if (m === null) return; const mx = window.prompt("Maximum de trades par jour :", goal.maxTrades); if (mx === null) return; const st = window.prompt("Stop journalier (en R, ex. 2 pour −2R) :", goal.stopR); if (st === null) return;
     saveGoal({ monthR: Math.max(1, parseFloat(m) || 10), maxTrades: Math.max(1, parseInt(mx) || 2), stopR: Math.max(0.5, parseFloat(st) || 2) }); };
 
+  const [day, setDay] = useState(null); const openT = (id) => window.dispatchEvent(new CustomEvent("tjp-edit-trade", { detail: id }));
+  const list = day ? trades.filter((t) => dayKeyOf(t.entryTime) === day).sort((a, b) => new Date(a.entryTime) - new Date(b.entryTime)) : recentTrades;
+  const pickDay = (k, L) => { if (day === k) { setDay(null); return; } setDay(k); if (L.length === 1) openT(L[0].id); };
+  const label = (() => { if (!account) return null; const funded = account.type === "funded" || account.challenge?.phase === "Financé"; const ph = String(account.challenge?.phase || 1).replace(/^phase\s*/i, ""); return funded ? "Compte financé" : account.type === "challenge" || isCF(account) ? `Challenge, phase ${ph}` : account.type === "real" ? "Compte réel" : account.type === "demo" ? "Démo" : account.name; })(); const pl = account && account.platform;
   return (
-    <div className="fade-in">
-      {/* le compte en premier : statut, solde, période, courbe */}
-      <h1 style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)", margin: 0 }}>Dashboard</h1>
-      <section className="hero-eq" style={{ background: C.card, borderRadius: 14, marginBottom: 14, overflow: "hidden" }}>
-        <div className="hero-top">
-          {account ? (() => { const funded = account.type === "funded" || account.challenge?.phase === "Financé"; const ph = String(account.challenge?.phase || 1).replace(/^phase\s*/i, ""); const st = funded ? "Compte financé" : account.type === "challenge" || isCF(account) ? `Challenge, phase ${ph}` : account.type === "real" ? "Compte réel" : account.type === "demo" ? "Démo" : account.name; const pl = account.platform;
-            return <div className="hero-acc" style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 15, fontWeight: 650, color: C.textSecondary }}><span style={{ display: "inline-flex", width: 26, height: 26, alignItems: "center", justifyContent: "center", overflow: "hidden", borderRadius: 7, flexShrink: 0 }}>{pl === "mt5" ? <Mt5Logo size={26} /> : pl === "tradelocker" ? <TlLogo size={26} /> : isCF(account) ? <img src={CF_SHIELD} alt="" style={{ width: 24, height: 23 }} /> : <AccountLogo acc={account} size={26} />}</span>{st}</div>; })() : <span />}
-          <div className="hero-per" style={{ display: "flex", gap: 6, alignItems: "center" }}>
-            <div role="group" aria-label="Période" style={{ display: "flex", gap: 2, background: C.bg, borderRadius: 10, padding: 3 }}>{PERIODS.map((p) => <button key={p} onClick={() => setPeriod(p)} aria-pressed={period === p} style={{ flex: 1, minHeight: 32, padding: "0 13px", borderRadius: 8, fontSize: 13, fontWeight: 650, cursor: "pointer", fontFamily: "inherit", background: period === p ? C.card : "transparent", color: period === p ? C.text : C.textMuted, border: "none" }}>{p === "tout" ? "Tout" : p}</button>)}</div>
-            <button className="hide-sm" onClick={() => exportToCsv(filteredTrades)} title="Exporter CSV" aria-label="Exporter CSV" style={{ width: 38, height: 38, border: "none", borderRadius: 10, background: C.bg, color: C.textSecondary, display: "inline-flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}><Download size={16} /></button>
+    <div className="fade-in hm">
+      <h1 style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)", margin: 0 }}>Accueil</h1>
+      <aside className="hm-a">
+        <div style={{ minWidth: 0 }}>
+          {label && <div style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 15.5, fontWeight: 500, color: C.textMuted, marginBottom: 14 }}><span style={{ display: "inline-flex", width: 26, height: 26, alignItems: "center", justifyContent: "center", overflow: "hidden", borderRadius: 7, flexShrink: 0 }}>{pl === "mt5" ? <Mt5Logo size={26} /> : pl === "tradelocker" ? <TlLogo size={26} /> : isCF(account) ? <img src={CF_SHIELD} alt="" style={{ width: 24, height: 23 }} /> : <AccountLogo acc={account} size={26} />}</span>{label}</div>}
+          <div className="tnum hm-num">{fmtUsd(stats.currentBalance)}</div>
+          <div className="tnum" style={{ display: "flex", gap: 12, marginTop: 13, fontSize: 17, fontWeight: 600, color: stats.totalPnl >= 0 ? C.teal : C.red }}><span>{fmtUsdSigned(stats.totalPnl)}</span><span style={{ color: C.textMuted, fontWeight: 500 }}>{fmtR(totalR)}</span></div>
+          <EquityLine closed={stats.closed} start={initialBalance} mini />
+          <div style={{ display: "flex", gap: 6, marginTop: 16 }}><div style={{ flex: 1 }}><HeroSeg label="Période" v={period} set={setPeriod} opts={PERIODS.map((p) => [p, p === "tout" ? "Tout" : p])} /></div><button className="hide-sm" onClick={() => exportToCsv(filteredTrades)} title="Exporter CSV" aria-label="Exporter CSV" style={{ width: 38, height: 38, border: "none", borderRadius: 10, background: C.bg, color: C.textSecondary, display: "inline-flex", alignItems: "center", justifyContent: "center", cursor: "pointer" }}><Download size={16} /></button></div>
+        </div>
+        <div style={{ minWidth: 0, display: "flex", flexDirection: "column", gap: 28 }}>
+          <div className="hm-k">{[["Profit factor", pfTxt], ["Gagnés", stats.closed.length ? Math.round(stats.closed.filter((t) => (t.resultR || 0) > 0).length / stats.closed.length * 100) + " %" : "—"], ["R moyen", fmtR(stats.avgRR)], ["Trades", String(filteredTrades.length)]].map(([l, v]) => <div key={l}><div className="tnum hv" style={{ fontSize: 27, fontWeight: 600, letterSpacing: -0.8, lineHeight: 1.1 }}>{v}</div><div className="hl" style={{ fontSize: 14, color: C.textMuted, marginTop: 5, whiteSpace: "nowrap" }}>{l}</div></div>)}</div>
+          <KillzoneBanner part="list" trades={trades} />
+        </div>
+        {onNew && <button className="hm-new" onClick={onNew} style={{ minHeight: 54, border: "none", borderRadius: 12, background: C.purple, color: C.on, fontFamily: "inherit", fontSize: 16, fontWeight: 650, cursor: "pointer" }}>Nouveau trade</button>}
+      </aside>
+      <div className="hm-m">
+        <MonthCal trades={trades} day={day} onDay={pickDay} />
+        <div className="hm-b">
+          <div style={{ minWidth: 0 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", minHeight: 44, marginBottom: 4 }}><h2 style={{ margin: 0, fontSize: 19, fontWeight: 600, letterSpacing: -0.3 }}>{day ? new Date(day + "T12:00:00Z").toLocaleDateString("fr-FR", { day: "numeric", month: "long", timeZone: "UTC" }) : "Derniers trades"}</h2><button onClick={() => (day ? setDay(null) : setView("trades"))} style={{ minHeight: 44, background: "none", border: "none", color: C.teal, fontSize: 15, fontWeight: 600, cursor: "pointer", fontFamily: "inherit" }}>{day ? "Fermer" : "Voir tout"}</button></div>
+            <div className="tc-list" style={{ marginBottom: 20 }}>{list.length ? list.map((t, i) => <BrokerTradeCard key={t.id} t={t} onOpen={openT} isLast={i === list.length - 1} />) : <div style={{ padding: 18, fontSize: 14, color: C.textMuted }}>Aucun trade pour cette période.</div>}</div>
+            <ScoreCard closed={stats.closed} />
           </div>
         </div>
-        <div className="hero-bal">
-          <div className="num-xl hero-num" style={{ fontWeight: 700, lineHeight: 1, color: C.text, whiteSpace: "nowrap" }}>{fmtUsd(stats.currentBalance)}</div>
-          <div className="tnum" style={{ display: "flex", gap: 10, marginTop: 10, fontSize: 16, fontWeight: 650, color: stats.totalPnl >= 0 ? C.teal : C.red }}><span>{fmtUsdSigned(stats.totalPnl)}</span>{initialBalance > 0 && <span>{(stats.totalPnl >= 0 ? "+" : "") + ((stats.totalPnl / initialBalance) * 100).toFixed(2)} %</span>}</div>
-        </div>
-        <EquityLine closed={stats.closed} start={initialBalance} />
-        <div className="hero-strip" style={{ borderTop: `1px solid ${C.border}` }}>
-          {[["Profit factor", pfTxt, pfV >= 1 ? C.teal : C.red], ["R moyen", fmtR(stats.avgRR), stats.avgRR >= 0 ? C.teal : C.red], ["Trades", String(trades.length), C.text],
-            ["Gagnés", stats.closed.length ? Math.round(stats.closed.filter((t) => (t.resultR || 0) > 0).length / stats.closed.length * 100) + " %" : "—", C.text]].map(([l, v, col]) => <div key={l} style={{ padding: "16px 24px 18px" }}><div style={{ fontSize: 13, color: C.textMuted, fontWeight: 550 }}>{l}</div><div className="num-xl" style={{ fontSize: 24, fontWeight: 680, color: col, marginTop: 4, lineHeight: 1.1 }}>{v}</div></div>)}
-        </div>
-      </section>
-      <ScoreCard closed={stats.closed} />
-      {extra}
-
-
-      {/* Trades récents : même affichage que Mes trades */}
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", margin: "4px 2px 10px" }}><CardLabel>Trades récents</CardLabel><button onClick={() => setView("trades")} style={{ background: "none", border: "none", color: C.purpleBright, fontSize: 13, fontWeight: 600, cursor: "pointer", fontFamily: "inherit" }}>Voir tout</button></div>
-      <div className="tc-list">{recentTrades.length ? recentTrades.map((t, i) => <BrokerTradeCard key={t.id} t={t} onOpen={(id) => window.dispatchEvent(new CustomEvent("tjp-edit-trade", { detail: id }))} isLast={i === recentTrades.length - 1} />) : <Card style={{ padding: 18, fontSize: 13, color: C.textMuted }}>Aucun trade pour cette période.</Card>}</div>
+      </div>
+      {extra && <div className="hm-x">{extra}</div>}
     </div>
   );
+}
+/* jour du trade dans le fuseau de l'appareil */
+const dayKeyOf = (d) => { const x = new Date(d); return isNaN(x) ? "" : x.toLocaleDateString("fr-CA", { timeZone: APP_TZ }); };
+/* mois en cases : la couleur dit le résultat du jour, plus c'est clair plus le gain est gros */
+function MonthCal({ trades, day, onDay }) {
+  const today = dayKeyOf(new Date()); const [ym, setYm] = useState(today.slice(0, 7)); const [unit, setUnit] = useState(() => { try { return localStorage.getItem("tjp_cal_unit") || "R"; } catch (e) { return "R"; } });
+  const setU = (u) => { setUnit(u); try { localStorage.setItem("tjp_cal_unit", u); } catch (e) {} };
+  const by = useMemo(() => { const m = {}; (trades || []).forEach((t) => { const k = dayKeyOf(t.entryTime); if (k) (m[k] = m[k] || []).push(t); }); return m; }, [trades]);
+  const [Y, M] = ym.split("-").map(Number), nD = new Date(Date.UTC(Y, M, 0)).getUTCDate(), key = (n) => ym + "-" + String(n).padStart(2, "0"), wd = (n) => (new Date(Date.UTC(Y, M - 1, n)).getUTCDay() + 6) % 7;
+  const go = (d) => { const x = new Date(Date.UTC(Y, M - 1 + d, 1)); setYm(x.toISOString().slice(0, 7)); };
+  const all = Array.from({ length: nD }, (_, i) => i + 1), we = all.some((n) => wd(n) > 4 && by[key(n)]), cols = we ? 7 : 5, days = all.filter((n) => we || wd(n) < 5), pad = days.length ? wd(days[0]) : 0;
+  const sum = (L) => { const c = L.filter((t) => t.status !== "open"); return { n: c.length, r: c.reduce((a, t) => a + (Number(t.resultR) || 0), 0), u: c.reduce((a, t) => a + (Number(t.resultUsd) || 0), 0) }; };
+  const T = sum(all.flatMap((n) => by[key(n)] || [])); const name = new Date(Date.UTC(Y, M - 1, 1)).toLocaleDateString("fr-FR", { month: "long", timeZone: "UTC" }), P = C.cal;
+  const sg = (v, tx) => (v > 0 ? "+" : v < 0 ? "−" : "") + tx; const short = (S) => { if (Math.abs(S.r) <= 0.1 && (unit === "R" || Math.abs(S.u) < 50)) return "BE"; if (unit === "R") return sg(S.r, String(+Math.abs(S.r).toFixed(1)) + "R"); const a = Math.abs(S.u); return sg(S.u, "$" + (a >= 1000 ? +(a / 1000).toFixed(1) + "k" : Math.round(a))); };
+  const nav = { width: 44, height: 44, border: "none", borderRadius: 12, background: C.card, color: C.text, cursor: "pointer", display: "inline-flex", alignItems: "center", justifyContent: "center" };
+  return <section aria-label="Calendrier du mois">
+    <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "10px 16px", marginBottom: 20 }}>
+      <h2 style={{ margin: 0, fontSize: "clamp(28px, 3vw, 42px)", fontWeight: 600, letterSpacing: "-0.04em", lineHeight: 1.1 }}>{name.charAt(0).toUpperCase() + name.slice(1)}{String(Y) !== today.slice(0, 4) && <span style={{ color: C.textMuted }}> {Y}</span>}</h2>
+      <div style={{ display: "flex", gap: 6 }}><button onClick={() => go(-1)} aria-label="Mois précédent" style={nav}><ChevronDown size={18} style={{ transform: "rotate(90deg)" }} /></button><button onClick={() => go(1)} disabled={ym >= today.slice(0, 7)} aria-label="Mois suivant" style={{ ...nav, opacity: ym >= today.slice(0, 7) ? 0.35 : 1, cursor: ym >= today.slice(0, 7) ? "default" : "pointer" }}><ChevronDown size={18} style={{ transform: "rotate(-90deg)" }} /></button></div>
+      <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 16 }}>{T.n > 0 && <span className="tnum" style={{ fontSize: 19, fontWeight: 600, color: T.r > 0 ? C.teal : T.r < 0 ? C.red : C.textMuted }}>{unit === "R" ? fmtR(T.r) : fmtUsdSigned(T.u)}</span>}<HeroSeg label="Unité" v={unit} set={setU} opts={[["R", "R"], ["$", "$"]]} /></div>
+    </div>
+    <div className={"mc" + (we ? " c7" : "")} style={{ "--c": cols, marginBottom: 8, fontSize: 14, color: C.textMuted }}>{["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"].slice(0, cols).map((d) => <span key={d}>{d}</span>)}</div>
+    <div className={"mc" + (we ? " c7" : "")} style={{ "--c": cols }}>
+      {Array.from({ length: pad }, (_, i) => <span key={"p" + i} />)}
+      {days.map((n) => { const k = key(n), L = by[k], now = k === today, base = now ? { boxShadow: `inset 0 0 0 2px ${C.textMuted}` } : null;
+        if (!L) return <div key={k} className="mc-d" style={{ background: C.card, color: now ? C.text : C.textMuted, ...base }}><span className="mc-n">{n}</span></div>;
+        const S = sum(L), open = S.n === 0, be = !open && Math.abs(S.r) <= 0.1, lv = S.r >= 4 ? 2 : S.r >= 2.25 ? 1 : 0, bg = open || be ? P.be : S.r > 0 ? P.w[lv] : P.l, fg = open || be ? P.bf : S.r > 0 ? P.wf[lv] : P.lf;
+        return <button key={k} className="mc-d" onClick={() => onDay(k, L)} aria-pressed={day === k} aria-label={`${n} ${name}, ${L.length} trade${L.length > 1 ? "s" : ""}, ${open ? "en cours" : short(S)}`} style={{ background: bg, color: fg, ...base, ...(day === k ? { boxShadow: `0 0 0 2px ${C.bg}, 0 0 0 4px ${C.text}` } : null) }}><span className="mc-n" style={{ display: "flex", justifyContent: "space-between" }}>{n}{L.length > 1 && <span className="mc-t" style={{ fontSize: 13 }}>{L.length} trades</span>}</span><span className="tnum mc-v">{open ? "en cours" : short(S)}</span></button>; })}
+    </div>
+  </section>;
 }
 
 /* ============================================================================
@@ -8011,7 +8063,7 @@ function TradeFormV2({ initial, appSettings, onCancel, onSave, trades }) {
 
   return (
     <div className="fade-in" style={{ paddingBottom: 190 }}>
-      <style>{`@media (max-width: 600px) { .tf2-bar { bottom: calc(64px + env(safe-area-inset-bottom, 0px)) !important; } } @media (min-width: 601px) { .tf2-bar { left: 220px !important; } } @media (min-width: 601px) and (max-width: 1024px) { .tf2-bar { left: 72px !important; } }`}</style>
+      <style>{`@media (max-width: 600px) { .tf2-bar { bottom: calc(64px + env(safe-area-inset-bottom, 0px)) !important; } } @media (min-width: 601px) { .tf2-bar { left: 0 !important; } } @media (min-width: 601px) and (max-width: 1024px) { .tf2-bar { left: 72px !important; } }`}</style>
       <div style={{ maxWidth: 620, margin: "0 auto", display: "flex", flexDirection: "column", gap: 12 }}>
         <div>
           <BackLink onClick={onCancel}>Annuler</BackLink>
@@ -13041,7 +13093,7 @@ export default function TradingJournalApp() {
     return initial + closed.reduce((s, t) => s + (t.resultUsd || 0), 0);
   }, [accountTrades, initialBalance]);
 
-  const titles = { revue: "Revue", galerie: "Galerie", carnet: "Carnet", erreurs: "Mes erreurs", progression: "Progression", backtest: "Backtesting", dashboard: "Dashboard", trades: "Mes trades", tradeDetail: "Détail du trade", tradeForm: editingTrade && !editingTrade._draft ? "Modifier le trade" : "Nouveau trade", stats: "Statistiques", calculator: "Calculatrice", coach: "IA Coach", settings: "Réglages", calendar: "Calendrier", playbooks: "Playbooks" };
+  const titles = { revue: "Revue", galerie: "Galerie", carnet: "Carnet", erreurs: "Mes erreurs", progression: "Progression", backtest: "Backtesting", dashboard: "Accueil", trades: "Mes trades", tradeDetail: "Détail du trade", tradeForm: editingTrade && !editingTrade._draft ? "Modifier le trade" : "Nouveau trade", stats: "Statistiques", calculator: "Calculatrice", coach: "IA Coach", settings: "Réglages", calendar: "Calendrier", playbooks: "Playbooks" };
 
   return (
     <div style={{ display: "flex", minHeight: "100vh", background: C.bg, color: C.text, fontFamily: FONT.base }}>
@@ -13049,7 +13101,7 @@ export default function TradingJournalApp() {
       <Sidebar view={view} setView={setView} onNewTrade={openNewTrade} totalPnl={accountTrades.filter((t) => t.status !== "open").reduce((a, t) => a + (Number(t.resultUsd) || 0), 0)} totalR={accountTrades.filter((t) => t.status !== "open").reduce((a, t) => a + (Number(t.resultR) || 0), 0)} />
       <div className="desktop-only sidebar-spacer" style={{ width: 220, flexShrink: 0 }} />
       <div style={{ flex: 1, minWidth: 0, maxWidth: "100%", display: "flex", flexDirection: "column" }}>
-        <TopBar title={titles[view]} isDark={isDark} onToggleTheme={toggleTheme} onCalendar={() => setView("calendar")} onCoach={() => setView("coach")} accounts={accounts} activeAccountId={activeAccountId} onSwitchAccount={switchAccount} onHome={() => setView("dashboard")} trades={accountTrades} allTrades={trades} currentBalance={currentBalance} onRefresh={() => loadData(false)} cumulMode={cumulMode} setCumulMode={setCumulMode} />
+        <TopBar view={view} setView={setView} onNewTrade={openNewTrade} title={titles[view]} isDark={isDark} onToggleTheme={toggleTheme} onCalendar={() => setView("calendar")} onCoach={() => setView("coach")} accounts={accounts} activeAccountId={activeAccountId} onSwitchAccount={switchAccount} onHome={() => setView("dashboard")} trades={accountTrades} allTrades={trades} currentBalance={currentBalance} onRefresh={() => loadData(false)} cumulMode={cumulMode} setCumulMode={setCumulMode} />
 
         {/* Modal PIN — s'affiche uniquement quand on essaie d'ajouter un trade sans être authentifié */}
         {pinTarget && (
@@ -13086,8 +13138,8 @@ export default function TradingJournalApp() {
               <div style={{ fontSize: 13, color: C.textSecondary }}>Chargement de tes trades…</div>
             </div>
           ) : (
-            <div style={{ maxWidth: 1600, margin: "0 auto" }}>
-              {view === "dashboard" && <div className="dash-split" style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) 320px", gap: 16, alignItems: "start" }}><div style={{ minWidth: 0 }}><Dashboard extra={null} account={activeAccount} trades={accountTrades} onOpenTrade={openTradeDetail} setView={setView} onStatusChange={updateTradeStatus} initialBalance={initialBalance} /></div><div style={{ display: "flex", flexDirection: "column", gap: 16 }}><PlanBullets onEdit={() => setView("plan")} /><ChallengeHomeCard trades={trades} account={activeAccount} accounts={accounts} onSaveAccounts={saveAccounts} onSwitchAccount={switchAccount} onSettings={() => setView("settings")} /><CfFaq account={activeAccount} /></div></div>}
+            <div style={{ maxWidth: view === "dashboard" ? "none" : 1600, margin: "0 auto" }}>
+              {view === "dashboard" && <Dashboard onNew={openNewTrade} account={activeAccount} trades={accountTrades} onOpenTrade={openTradeDetail} setView={setView} onStatusChange={updateTradeStatus} initialBalance={initialBalance} extra={<div style={{ display: "flex", flexDirection: "column", gap: 20, minWidth: 0 }}><PlanBullets onEdit={() => setView("plan")} /><ChallengeHomeCard trades={trades} account={activeAccount} accounts={accounts} onSaveAccounts={saveAccounts} onSwitchAccount={switchAccount} onSettings={() => setView("settings")} /><CfFaq account={activeAccount} /></div>} />}
               {view === "backtest" && <BacktestPage trades={trades} appSettings={appSettings} pairs={appSettings.pairs} showToast={showToast} onSave={saveBt} onDelete={deleteBt} onPatch={(id, data) => patchTrade(id, data)} renderDetail={(t, close) => <TradeDetail trade={t} onBack={close} onEdit={() => { const el = document.getElementById("bt-analyse"); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }} editLabel="Analyser" onDelete={(id) => { deleteBt(id); close(); }} onVerdictChange={updateVerdict} appSettings={appSettings} onRetroSave={(id, data) => patchTrade(id, data, 800)} onPatch={(id, data) => patchTrade(id, data)} />} />}
               {rpEditId && (() => { const t = trades.find((x) => x.id === rpEditId); return t ? <QuickTradeModal key={t.id} trade={t} appSettings={appSettings} onClose={() => setRpEditId(null)} onPatch={patchTrade} onOpenFull={(x) => { setRpEditId(null); openTradeDetail(x); }} /> : null; })()}
               {view === "trades" && <TradesList trades={accountTrades} onDeleteMany={deleteTrades} appSettings={appSettings} onPatch={patchTrade} onOpen={openTradeDetail} onNew={openNewTrade} onStatusChange={updateTradeStatus} onHome={() => setView("dashboard")} />}
@@ -13125,7 +13177,7 @@ export default function TradingJournalApp() {
       {toast && (
         <div style={{
           position: "fixed", bottom: 80, left: "50%", transform: "translateX(-50%)",
-          background: toast.error ? C.redDim : C.card,
+          background: C.card,
           border: `1px solid ${toast.error ? C.red : C.borderLight}`,
           color: toast.error ? C.red : C.text,
           padding: "10px 18px", borderRadius: 8, fontSize: 12.5,
