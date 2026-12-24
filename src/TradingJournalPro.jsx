@@ -594,6 +594,7 @@ function GlobalStyle() {
       input:hover:not(:focus), textarea:hover:not(:focus), select:hover:not(:focus) {
         border-color: ${C.borderLight} !important;
       }
+      .tvw, [style*="Trebuchet"] { font-feature-settings: normal; } /* Windows : ss03 (prévu pour la police du site) met Trebuchet en petites majuscules */
       .af textarea.af-ta.af-ta.af-ta { background: var(--ai) !important; color: var(--at) !important; -webkit-text-fill-color: var(--at) !important; border: none !important; border-radius: 10px !important; } .af textarea.af-ta.af-ta.af-ta::placeholder { color: var(--am) !important; -webkit-text-fill-color: var(--am) !important; opacity: .8; }
       * { box-sizing: border-box; }
       option { color: ${C.text}; background: ${C.inputBg}; }
@@ -1530,6 +1531,7 @@ function tvBucket(t, min) {
   const s = min * 60; return Math.floor(loc / s) * s - off;
 }
 /* fin d'une série de bougies plates (week-end, jour férié) à partir de i : renvoie l'index de la 1re bougie qui bouge, ou i si la série fait moins d'1 h */
+const tripVLoad = () => { try { return { box: true, info: false, ...JSON.parse(localStorage.getItem("tjp_bt_tripv") || "{}") }; } catch (e) { return { box: true, info: false }; } };
 function tvFlatRun(rows, i) { const lim = 0.3 * TV_PIP; let j = i + 1; while (j < rows.length && rows[j][2] - rows[j][3] < lim && rows[j][0] - rows[i][0] < 5 * 86400) j++; if (j >= rows.length) return i; return rows[j][0] - rows[i][0] >= 3600 && j - i > 2 ? j : i; }
 function tvBuild(rows, min, hideFlat) {
   const bars = [], start = []; let cur = null;
@@ -2175,7 +2177,7 @@ function BacktestLab0({ onSave, onDelete, appTrades = [], getApp }) {
   };
   /* ---------- voyage au moment d'un trade : on y va avec ses dessins, rien n'est joué ni changé, puis retour exact au présent ---------- */
   const tT0 = (tr) => tr.placedT || tr.openT, iAt = (t) => { const i = tvBsRows(R.rows, t); return R.rows[i][0] > t && i > 0 ? i - 1 : i; };
-  const trDraws = (tr) => { if (tr.drawSnap) return tr.drawSnap; let j = null; try { j = tr.appId && window.TJP_BT_GET ? ((window.TJP_BT_GET(tr.appId) || {}).rules || {}).draws : null; } catch (e) {} return j || drawsNear(R.trip ? R.trip.sv.draws : R.draws, tr.entry, tT0(tr)).filter((d) => Math.min(...d.pts.map((q) => q.t)) <= tT0(tr)); };
+  const trDraws = (tr) => { if (tr.drawSnap) return tr.drawSnap; let j = null; try { j = tr.appId && window.TJP_BT_GET ? ((window.TJP_BT_GET(tr.appId) || {}).rules || {}).draws : null; } catch (e) {} return j && j.length ? j : drawsNear(R.trip ? R.trip.sv.draws : R.draws, tr.entry, tT0(tr)).filter((d) => Math.min(...d.pts.map((q) => q.t)) <= tT0(tr)); };
   const tripSync = () => { const T = R.trip, g = T.g, o = T.tr, now = R.rows[R.ci][0], done = o.status === "closed" && !o.potential && now >= o.closeT, live = o.status !== "pending" && !o.potential && now >= o.openT;
     g.status = done ? "closed" : live ? "open" : "pending"; Object.assign(g, done ? { exit: o.exit, closeT: o.closeT, pnl: o.pnl, r: o.r, reason: o.reason } : { exit: null, closeT: null, pnl: 0, r: null, reason: null }); if (!R.fk) R.selTr = g; R.dirty = true; };
   const viewTake = () => { const ts = R.chart.timeScale(), ps = R.series.priceScale(); let lr = null, man = null; try { lr = ts.getVisibleLogicalRange(); if (!ps.options().autoScale) { const H = boxRef.current.clientHeight - ts.height(), m = ps.options().scaleMargins || {}, a = R.series.coordinateToPrice(H * (1 - (m.bottom || 0))), b = R.series.coordinateToPrice(H * (m.top || 0)); if (a != null && b != null) man = { minValue: Math.min(a, b), maxValue: Math.max(a, b) }; } } catch (e) {} return { lr, man }; };
@@ -2589,7 +2591,8 @@ function BacktestLab0({ onSave, onDelete, appTrades = [], getApp }) {
       c.drawImage(R.stC, 0, 0, W, H); }
     /* positions longues / courtes façon TradingView */
     c.font = "12px " + TV_FONT; const tVis0 = xToT(0); /* positions fermées hors de l'écran : pas dessinées (fluide même avec 1000 trades) */
-    for (const tr of R.trades) { c = U;
+    const TV0 = R.tripV || (R.tripV = tripVLoad()); /* voyage : trade et infos masquables */
+    for (const tr of R.trades) { c = U; if (tr.trip && !TV0.box) continue; const mute = tr.trip && !TV0.info;
       if (tr.status === "closed" && tVis0 != null && (tr.closeT || tr.openT || 0) < tVis0 && R.selTr !== tr) continue;
       /* trade réel rejoué : pointillé entrée -> ta vraie sortie (vert si gagné, rouge si perdu), visible dès que le replay y arrive */
       if (tr.real && !tr.noBE && tr.exitNote && tr.realExit && tr.realExitT) { const xa = tToX(tr.openT), ya = pToY(tr.entry), xb = tToX(tr.realExitT), yb = pToY(tr.realExit);
@@ -2606,7 +2609,7 @@ function BacktestLab0({ onSave, onDelete, appTrades = [], getApp }) {
       if (tr.status === "closed" && (!R.cfg.showClosed || tr.hidden) && R.selTr !== tr && !tr.real && !tr.trip) continue; /* trade réel rejoué : il reste affiché avec son SL / TP de départ */ /* TP / SL / BE : la boîte disparaît du graphique, le trade reste dans Replay Trading */
       const B = tradeBox(tr); if (!B || B.ye === null) continue; const rd = (v) => (v == null ? v : Math.round(v)), ye = rd(B.ye), ys = rd(B.ys), yt = rd(B.yt), x1 = Math.round(B.x1), x2 = Math.round(B.x2);
       /* PD arrays + TF + target écrits dans le carré de la position */
-      const info = () => { c = L; const f = tr.form; if (!f || f.skipped || R.cfg.posInfo === false || tr.status === "closed" && R.selTr !== tr) return; const P0 = f.pd || [], pd = [...new Set(P0.filter((x) => x.tf || !P0.some((y) => y.pd === x.pd && y.tf)).map((x) => x.pd + (x.tf ? " " + x.tf : "")))], tg = f.targets || [];
+      const info = () => { c = L; const f = tr.form; if (mute || !f || f.skipped || R.cfg.posInfo === false || tr.status === "closed" && R.selTr !== tr) return; const P0 = f.pd || [], pd = [...new Set(P0.filter((x) => x.tf || !P0.some((y) => y.pd === x.pd && y.tf)).map((x) => x.pd + (x.tf ? " " + x.tf : "")))], tg = f.targets || [];
         const l1 = pd.join(" · "), l2 = tg.length ? "Target " + tg.join(", ") : ""; if (!l1 && !l2) return; const yTop = yt != null && !tr.tpOff ? yt : ye; const up = tr.side > 0;
         c.save(); c.globalAlpha = 1; c.font = "600 11px " + TV_FONT; c.textBaseline = "middle"; const lines = [l1, l2].filter(Boolean), w = Math.max(...lines.map((t) => c.measureText(t).width)) + 12, h = lines.length * 15 + 6;
         const inside = Math.abs(yTop - ye) >= h + 8 && x2 - x1 >= w + 8; const ys2 = [ye, yt, ys].filter((v) => v != null && isFinite(v)), top = Math.min(...ys2);
@@ -2646,7 +2649,7 @@ function BacktestLab0({ onSave, onDelete, appTrades = [], getApp }) {
       if (R.selTr === tr) { c.strokeStyle = TV.blue; c.lineWidth = 1; c.setLineDash([3, 3]); c.strokeRect(x1, Math.min(ys, yt), x2 - x1, Math.abs(ys - yt)); c.setLineDash([]); }
       c.globalAlpha = 1; c = L; c.globalAlpha = 1;
       const hov = !(R.fk && !tr.fake) && R.mouse && R.mouse.x >= x1 - 6 && R.mouse.x <= x2 + 6 && R.mouse.y >= Math.min(ys, yt) - 8 && R.mouse.y <= Math.max(ys, yt) + 8;
-      if (!R.shotMode && (R.selTr === tr || hov || (R.drag && R.drag.tr === tr))) { /* infos visibles seulement si la position est sélectionnée ou survolée */
+      if (!R.shotMode && !mute && (R.selTr === tr || hov || (R.drag && R.drag.tr === tr))) { /* infos visibles seulement si la position est sélectionnée ou survolée */
         const dTp = Math.abs(tr.tp - tr.entry), dSl = Math.abs(tr.sl - tr.entry), dSl0 = Math.max(Math.abs((tr.sl0 ?? tr.sl) - tr.entry), tr.beDone ? 0 : dSl) || dSl;
         const fx = (v) => v.toFixed(TV_DIG).replace(".", ","), pc = (v) => ((v / tr.entry) * 100).toFixed(3).replace(".", ","), pts = (v) => Math.round(v / 0.00001);
         const usd = (d) => ((d / TV_PIP) * TV_PIPVAL * tr.lots).toFixed(2);
@@ -2684,7 +2687,7 @@ function BacktestLab0({ onSave, onDelete, appTrades = [], getApp }) {
         /* poignées : carrés TP / SL dans le coin gauche, ronds à l'entrée (gauche = déplacer, droite = longueur) */
         const sq = (x, y) => { c.fillStyle = "#fff"; c.strokeStyle = TV.blue; c.lineWidth = 1.5; c.fillRect(x - 5, y - 5, 10, 10); c.strokeRect(x - 5, y - 5, 10, 10); };
         const ci = (x, y) => { c.fillStyle = "#fff"; c.strokeStyle = TV.blue; c.lineWidth = 1.5; c.beginPath(); c.arc(x, y, 5, 0, 7); c.fill(); c.stroke(); };
-        if (R.selTr === tr || (hov && !TV_TOUCH) || (R.drag && R.drag.tr === tr)) { sq(x1, yt); sq(x1, ys); ci(x1, ye); ci(x2, ye); } /* comme TradingView : seulement quand la position est touchée */
+        if (!tr.trip && (R.selTr === tr || (hov && !TV_TOUCH) || (R.drag && R.drag.tr === tr))) { sq(x1, yt); sq(x1, ys); ci(x1, ye); ci(x2, ye); } /* comme TradingView : seulement quand la position est touchée */
       }
     }
     /* dessins */
@@ -3604,8 +3607,9 @@ function BacktestLab0({ onSave, onDelete, appTrades = [], getApp }) {
           </div>}
           {rec && !demo && R.rows && !fk && <RecapCard R={R} one={rec.one} from={rec.from} narrow={narrowL} news={newsList()} onClose={() => setRec(null)} onAll={() => { if (R.trip) tripEnd(); setRec({ all: true }); }} onOpen={(t) => recOpen(t, true)} onChart={(t) => { tripStart(t, "post"); setRec(null); }} onSave={recSave} />}
           {trip && R.trip && !fk && !demo && (() => { const T = R.trip, t = T.tr, inn = R.ci <= iAt(tT0(t)), b = { minHeight: 38, padding: "0 13px", border: "none", borderRadius: 9, fontFamily: TV_FONT, fontSize: 13.5, fontWeight: 600, cursor: "pointer", whiteSpace: "nowrap" }, sg = (on) => ({ ...b, background: on ? "#26324F" : "none", color: on ? "#F2F4FA" : "#A5B0CC" }), day = (x) => new Date((x + tvTzOff(x, R.tz)) * 1000).toLocaleDateString("fr-FR", { day: "numeric", month: narrowL ? "short" : "long", year: "numeric", timeZone: "UTC" });
-            return <div className="trip-bar" onMouseDown={(e) => e.stopPropagation()} style={{ position: "absolute", zIndex: 31, ...(narrowL ? { top: 8, left: 8, right: 8 } : { bottom: 96, left: "50%", transform: "translateX(-50%)" }), background: "#18223A", color: "#F2F4FA", borderRadius: 12, boxShadow: "0 10px 30px rgba(10,16,32,.3)", fontFamily: TV_FONT, display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 4, padding: "6px 6px 6px 14px" }}>
+            return <div className="trip-bar" onMouseDown={(e) => e.stopPropagation()} style={{ position: "absolute", zIndex: 31, ...(narrowL ? { [rec || chkQ ? "top" : "bottom"]: 8, left: 8, right: 8 } : { width: "max-content", maxWidth: "calc(100% - 130px)", bottom: cfg.repTop || barPos ? 36 : 90, left: "50%", transform: "translateX(-50%)" }), background: "#18223A", color: "#F2F4FA", borderRadius: 12, boxShadow: "0 10px 30px rgba(10,16,32,.3)", fontFamily: TV_FONT, display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 4, padding: "6px 6px 6px 14px" }}>
               <b style={{ fontSize: 14, fontWeight: 600, marginRight: 8 }}>Trade du {day(tT0(t))}</b>{t.closeT && !t.potential && !fk && <span style={{ display: "flex" }}><button aria-pressed={inn} onClick={() => { tripGo(iAt(tT0(t))); tripView(); }} style={sg(inn)}>Entrée</button><button aria-pressed={!inn && R.ci >= iAt(t.closeT)} onClick={() => { tripGo(iAt(t.closeT)); tripView(); }} style={sg(!inn && R.ci >= iAt(t.closeT))}>Sortie</button></span>}
+              <span style={{ display: "flex" }}>{[["box", "Trade"], ["info", "Infos"]].map(([k, l]) => { const on = R.tripV ? R.tripV[k] : tripVLoad()[k], off = k === "info" && R.tripV && !R.tripV.box; return <button key={k} disabled={off} aria-pressed={!!on} title={(on ? "Masquer " : "Afficher ") + (k === "box" ? "le trade" : "les infos")} onClick={() => { R.tripV = { ...(R.tripV || tripVLoad()), [k]: !on }; try { localStorage.setItem("tjp_bt_tripv", JSON.stringify(R.tripV)); } catch (e) {} R.dirty = true; if (R.minis) R.minis.forEach((m) => m.redraw()); rerender(); }} style={{ ...b, display: "inline-flex", alignItems: "center", gap: 6, padding: "0 9px", background: "none", color: on ? "#F2F4FA" : "#A5B0CC", opacity: off ? 0.4 : 1 }}>{on ? <Eye size={15} /> : <EyeOff size={15} />}{l}</button>; })}</span>
               {!fk && !chkQ && !rec && <button onClick={() => (T.mode === "post" ? setRec({ one: t.id, from: true }) : setChkQ({ side: t.side, tr: t }))} style={{ ...b, background: "none", color: "#8FB0FF" }}>{T.mode === "post" ? "Récap" : "Analyse"}</button>}
               <button onClick={() => { setRec(null); setChkQ(null); tripEnd(); }} style={{ ...b, background: "#8FB0FF", color: "#0C1424", fontWeight: 700, marginLeft: "auto" }}>{narrowL ? "Revenir" : "Revenir au " + day(R.rows[T.sv.ci][0])}</button></div>; })()}
           {fk && R.fk && !demo && <FkBar key={fk.k} R={R} n={fk.n} narrow={narrowL} desc={(f) => fkDescF(R.fk.tr, f)} picks={fkPicks} onOk={() => fkEnd(true)} onDel={() => { const K = R.fk; fkEnd(false); if (K && K.id) fkDel(K.tr, K.id); }} />}
@@ -4793,7 +4797,7 @@ function TvMini0({ pos, rows, ci, getAgg, min, setMin, trades, tz, cfg, blind, R
     });
     g = U; S.trBoxes = []; S.trBar = null;
     { const RRx = S.R; if (RRx && RRx.xSrc && RRx.xSrc !== S && RRx.xT != null) { const xx = xOf(RRx.xT); if (xx != null && xx >= 0 && xx <= cw) { g.strokeStyle = "rgba(120,123,134,0.7)"; g.lineWidth = 1; g.setLineDash([4, 4]); g.beginPath(); g.moveTo(Math.round(xx) + 0.5, 0); g.lineTo(Math.round(xx) + 0.5, h); g.stroke(); g.setLineDash([]); } } }
-    for (const tr of RR.trades || []) { g = U; /* positions : même boîte que le graphique principal (même durée), suit en direct */
+    for (const tr of RR.trades || []) { g = U; const V0 = RR.tripV || { box: true }; if (tr.trip && !V0.box) continue; /* positions : même boîte que le graphique principal (même durée), suit en direct */
       if (tr.status === "closed" && (!RR.cfg.showClosed || tr.hidden)) continue; if (tr.status === "closed" && tr.closeT < now - 30 * 86400) continue;
       const sp = RR.trSpan ? RR.trSpan(tr) : { t1: tr.openT || tr.placedT, t2: now }; if (sp.t1 == null) continue;
       const x1 = xOf(sp.t1), x2 = xOf(sp.t2); if (x2 == null && x1 == null) continue; const X1 = Math.round(x1 ?? 0); let X2 = Math.round(x2 ?? cw); if (X2 < X1 + 30) X2 = X1 + 30;
@@ -4812,12 +4816,12 @@ function TvMini0({ pos, rows, ci, getAgg, min, setMin, trades, tz, cfg, blind, R
       g.strokeStyle = TV.text; g.lineWidth = 1; g.beginPath(); g.moveTo(X1, Math.round(ye) + 0.5); g.lineTo(X2, Math.round(ye) + 0.5); g.stroke(); g.setLineDash([]); { const PS = TV_POS[tr.side > 0 ? "long" : "short"], ed = (yy, col) => { g.fillStyle = tvAlpha(col, 0.2); g.fillRect(X1, Math.round(yy), X2 - X1, 1); }; if (yt != null && !tr.tpOff) ed(yt, PS.tp); if (ys != null && !tr.slOff) ed(ys, PS.sl); } g.globalAlpha = 1; g = L;
       S.trBoxes.push({ tr, X1, X2, ye, ys, yt });
       const dragging = (S.tdrag && S.tdrag.tr === tr) || (RR.drag && RR.drag.tr === tr), sel = RR.selTr === tr, hov = S.mouse && S.mouse.x >= X1 - 6 && S.mouse.x <= X2 + 6 && ys != null && yt != null && S.mouse.y >= Math.min(ys, yt) - 8 && S.mouse.y <= Math.max(ys, yt) + 8;
-      if (sel && ys != null && yt != null) { g.strokeStyle = TV.blue; g.setLineDash([3, 3]); g.strokeRect(X1 + 0.5, Math.round(Math.min(ys, yt)) + 0.5, X2 - X1, Math.round(Math.abs(ys - yt))); g.setLineDash([]);
+      if (sel && !tr.trip && ys != null && yt != null) { g.strokeStyle = TV.blue; g.setLineDash([3, 3]); g.strokeRect(X1 + 0.5, Math.round(Math.min(ys, yt)) + 0.5, X2 - X1, Math.round(Math.abs(ys - yt))); g.setLineDash([]);
         for (const [hx, hy, sq] of [[X1, yt, 1], [X1, ys, 1], [X1, ye, 0], [X2, ye, 0]]) { g.fillStyle = "#fff"; g.strokeStyle = TV.blue; g.lineWidth = 1.5; g.beginPath(); if (sq) g.rect(Math.round(hx) - 5, Math.round(hy) - 5, 10, 10); else g.arc(hx, hy, 5, 0, 7); g.fill(); g.stroke(); } g.lineWidth = 1;
         S.trBar = { x: X1, y: Math.max(ys, yt) + 10, tr }; }
       const lab2 = (lines, yA, bg, below) => { g.font = "12px " + TV_FONT; const w = Math.round(Math.max(...lines.map((l) => g.measureText(l).width)) + 14), hh = lines.length * 16 + 6, xm = Math.round(Math.max(4, Math.min(cw - w - 4, (X1 + X2) / 2 - w / 2))), y0 = Math.round(below ? yA + 8 : yA - 8 - hh);
         g.fillStyle = bg; g.beginPath(); if (g.roundRect) g.roundRect(xm, y0, w, hh, 4); else g.rect(xm, y0, w, hh); g.fill(); g.fillStyle = "#fff"; lines.forEach((l, i) => g.fillText(l, xm + 7, y0 + 15 + i * 16)); };
-      if ((dragging || sel || hov) && yt != null && ys != null) { const dTp = Math.abs(tr.tp - tr.entry), dSl = Math.max(Math.abs((tr.sl0 ?? tr.sl) - tr.entry), tr.beDone ? 0 : Math.abs(tr.sl - tr.entry)) || 1e-9, /* même R que dans tes stats */ rr = (dTp / dSl).toFixed(2).replace(".", ","), up = tr.side > 0, usd = (d) => ((d / TV_PIP) * TV_PIPVAL * tr.lots).toFixed(2);
+      if ((dragging || sel || hov) && !(tr.trip && !V0.info) && yt != null && ys != null) { const dTp = Math.abs(tr.tp - tr.entry), dSl = Math.max(Math.abs((tr.sl0 ?? tr.sl) - tr.entry), tr.beDone ? 0 : Math.abs(tr.sl - tr.entry)) || 1e-9, /* même R que dans tes stats */ rr = (dTp / dSl).toFixed(2).replace(".", ","), up = tr.side > 0, usd = (d) => ((d / TV_PIP) * TV_PIPVAL * tr.lots).toFixed(2);
         if (dragging) { const k2 = (S.tdrag || RR.drag).kind; lab2([`RR ${rr}  ·  ${tr.lots.toFixed(2)} lot`], k2 === "sl" ? ys : k2 === "tp" ? yt : ye, k2 === "sl" ? TV.red : k2 === "tp" ? TV.green : "#131722", k2 === "sl" ? up : k2 === "tp" ? !up : true); }
         else { lab2([`Cible: ${(dTp / TV_PIP).toFixed(1)} pips, ${usd(dTp)} $`], up ? Math.min(yt, ye) : Math.max(yt, ye), TV.green, !up); lab2([`Stop: ${(dSl / TV_PIP).toFixed(1)} pips, ${usd(dSl)} $`], up ? Math.max(ys, ye) : Math.min(ys, ye), TV.red, up);
           lab2([`${tr.fake ? "Fictif" : "#" + (tr.no || "")} · ${tr.status === "pending" ? "En attente" : closed ? "Fermé" : "Ouvert"} · ${tr.lots.toFixed(2)} lot · RR ${rr}`], ye - 2, tr.status === "pending" ? "#787b86" : "#131722", true); } }
@@ -4826,7 +4830,7 @@ function TvMini0({ pos, rows, ci, getAgg, min, setMin, trades, tz, cfg, blind, R
     if (layer !== "bottom" && RR.newsListX && S.min <= 1440) tvDrawSoon(L, cw, h - 26, xOf, now, RR.newsListX());
     L.restore(); if (U !== L) U.restore(); } finally { el.__ink = false; } };
   S.paintAx = (g, w, h) => { const el = box.current, RR = S.R || {}; if (!el || !S.se || !S.A || !S.rows) return; const bg = tvChartOpts(cfg, true).layout.background.color, C1 = cfg; el.__ink = true; try {
-    const r = S.rows[ci], yl = S.se.priceToCoordinate(r[4]), A = S.A; const L0 = []; for (const t of RR.trades || []) if (t.status !== "closed") L0.push([t.entry, "#000000"], ...(t.slOff ? [] : [[t.sl, TV.red]]), ...(t.tpOff ? [] : [[t.tp, TV_POS[t.side > 0 ? "long" : "short"].tp]]));
+    const r = S.rows[ci], yl = S.se.priceToCoordinate(r[4]), A = S.A; const L0 = []; for (const t of RR.trades || []) if (t.status !== "closed" && !(t.trip && RR.tripV && !RR.tripV.box)) L0.push([t.entry, "#000000"], ...(t.slOff ? [] : [[t.sl, TV.red]]), ...(t.tpOff ? [] : [[t.tp, TV_POS[t.side > 0 ? "long" : "short"].tp]]));
     const Q = L0.map(([p, col]) => ({ p, col, y: S.se.priceToCoordinate(p) })).filter((q) => q.y != null && q.y >= 0 && q.y <= h).sort((a, b) => a.y - b.y); let pv = -1e9; for (const q of Q) { let yy = Math.max(q.y, pv + 17); if (yl != null && Math.abs(yy - yl) < 17) yy = q.y < yl ? yl - 17 : yl + 17; pv = yy; tvTag(g, w, yy, tvNum(q.p), q.col, el, null, bg); }
     if (yl != null && C1.lastVal !== false) tvTag(g, w, yl, tvNum(r[4]), r[4] >= S.rows[A.start[S.k]][1] ? C1.up || TV.up : C1.down || "#000000", el, null, bg); } finally { el.__ink = false; } };
   /* un seul dessin par image, et seulement si quelque chose a changé */
