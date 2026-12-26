@@ -1668,20 +1668,29 @@ function BacktestLab0({ onSave, onDelete, appTrades = [], getApp }) {
   const [camM, setCamM] = useState(false);
   /* appareil photo façon TradingView : graphique + dessins + en-tête, téléchargé et (au choix) rangé dans Avant / Après du trade rejoué */
   /* photo nette : on redessine le graphique en 3x le temps de la capture, puis on revient */
-  const hiRes = async (fn) => { const box = boxRef.current; const real = window.devicePixelRatio || 1; if (!box || real >= 2) return fn(); /* écran Retina / iPad : déjà net, pas de rendu en plus (évite les freezes) */
+  const hiRes = async (fn, tr) => { const box = boxRef.current; const real = window.devicePixelRatio || 1; if (!box || real >= 2) return fn(); /* écran Retina / iPad : déjà net, pas de rendu en plus (évite les freezes) */
     const wait = (ms) => new Promise((r) => setTimeout(r, ms)); const w = box.clientWidth, h = box.clientHeight, ow = box.style.width, oh = box.style.height;
-    const bump = async () => { box.style.width = (w - 1) + "px"; box.style.height = (h - 1) + "px"; await wait(40); box.style.width = ow; box.style.height = oh; await wait(50); try { const ps = R.chart.priceScale("right"), mw = ps.options().minimumWidth || 0; ps.applyOptions({ minimumWidth: ps.width() + 2 }); await wait(30); ps.applyOptions({ minimumWidth: mw }); } catch (e) {} await wait(30); }; /* plus court : moins de blocage à la photo */
-    const desc = Object.getOwnPropertyDescriptor(window, "devicePixelRatio"); try { Object.defineProperty(window, "devicePixelRatio", { configurable: true, get: () => 2.5 }); R.shotScale = 2.5 / real; await bump(); R.dirty = true; await wait(40); return await fn(); }
+    const bump = async (H1) => { box.style.width = (w - 1) + "px"; box.style.height = (h - 1) + "px"; await wait(40); box.style.width = ow; box.style.height = H1 ?? oh; await wait(50); try { const ps = R.chart.priceScale("right"), mw = ps.options().minimumWidth || 0; ps.applyOptions({ minimumWidth: ps.width() + 2 }); await wait(30); ps.applyOptions({ minimumWidth: mw }); } catch (e) {} await wait(30); }; /* plus court : moins de blocage à la photo */
+    const oh0 = oh, ht = R.shotMode && w >= 560 && h > w * 0.6 ? Math.round(w / 1.6 - 78) + "px" : oh0; /* photo d'un trade : format large, même avec deux graphiques côte à côte */
+    const desc = Object.getOwnPropertyDescriptor(window, "devicePixelRatio"); try { Object.defineProperty(window, "devicePixelRatio", { configurable: true, get: () => 2.5 }); R.shotScale = 2.5 / real; await bump(ht); R.dirty = true; await wait(40); return await fn(); }
     finally { try { if (desc) Object.defineProperty(window, "devicePixelRatio", desc); else delete window.devicePixelRatio; } catch (e) {} if ((window.devicePixelRatio || 1) !== real) try { Object.defineProperty(window, "devicePixelRatio", { configurable: true, get: () => real }); } catch (e) {} R.shotScale = 1; await bump(); R.dirty = true; } };
   const shotBlob = (small) => { const run = (R.shotQ || Promise.resolve()).catch(() => {}).then(() => hiRes(() => shotBlob0(small))); R.shotQ = run; return run; };
   const shotBlob0 = async (small) => {
       const shot = R.chart.takeScreenshot(); const dpr = shot.width / (boxRef.current?.clientWidth || shot.width) || 1;
-      const hh = Math.round(30 * dpr), fh = Math.round(32 * dpr); const cv = document.createElement("canvas"); cv.width = shot.width; cv.height = shot.height + hh + fh; const c = cv.getContext("2d");
+      const T = R.shotMode ? R.selTr : null, nw = shot.width / dpr < 560, hh = Math.round((T ? (nw ? 94 : 74) : 30) * dpr), fh = Math.round((T ? 4 : 32) * dpr); const cv = document.createElement("canvas"); cv.width = shot.width; cv.height = shot.height + hh + fh; const c = cv.getContext("2d");
       c.fillStyle = "#ffffff"; c.fillRect(0, 0, cv.width, cv.height); c.drawImage(shot, 0, hh);
       const bt = R.rows && R.rows[R.ci] ? R.rows[R.ci][0] : Date.now() / 1000; const ds = new Date(bt * 1000).toLocaleString("fr-FR", { timeZone: "America/New_York", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
-      c.fillStyle = "#131722"; c.font = `600 ${Math.round(13 * dpr)}px -apple-system, Segoe UI, sans-serif`; c.textBaseline = "middle";
-      c.fillText(`Emeieks · ${TV_PAIR} · ${TV_TFLAB[R.agg ? R.agg.min : 15] || ""} · Dukascopy`, 10 * dpr, hh / 2); const rtxt = ds + " (New York)"; c.fillStyle = "#787b86"; c.fillText(rtxt, cv.width - c.measureText(rtxt).width - 10 * dpr, hh / 2);
-      c.fillStyle = "#131722"; c.font = `800 ${Math.round(15 * dpr)}px -apple-system, Segoe UI, sans-serif`; c.fillText("Emeieks Trade", 10 * dpr, hh + shot.height + fh / 2);
+      if (T) { /* bandeau : tout le trade d'un coup d'œil, rien par-dessus les bougies */
+        const ff = "-apple-system, Segoe UI, sans-serif", tx = (t, x, y, sz, w, col) => { c.font = `${w} ${Math.round(sz * dpr)}px ${ff}`; c.fillStyle = col; c.textBaseline = "middle"; c.fillText(t, x, y * dpr); return x + c.measureText(t).width; }, rc = T.r == null ? "#131722" : Math.abs(T.r) < 0.1 ? "#787b86" : T.r > 0 ? "#089981" : "#f23645", dt = (t) => tvFmtTime(t, R.tz, "full");
+        let x = tx(`${TV_PAIR} ${TV_TFLAB[R.agg ? R.agg.min : 15] || ""}`, 14 * dpr, 21, 15, 700, "#131722"); x = tx(T.side > 0 ? "Long" : "Short", x + 12 * dpr, 21, 15, 700, T.side > 0 ? "#089981" : "#f23645"); if (T.r != null) x = tx(fmtR(T.r), x + 12 * dpr, 21, 17, 800, rc);
+        const dd = dt(T.openT); c.font = `500 ${Math.round(13 * dpr)}px ${ff}`; const dw = c.measureText(dd).width; if (cv.width - dw - 14 * dpr > x + 20 * dpr) tx(dd, cv.width - dw - 14 * dpr, 21, 13, 500, "#5d606b");
+        const sl = T.sl0 ?? T.sl, rk = Math.abs(T.entry - sl) || 1, cells = [["Entrée", frP(+T.entry.toFixed(TV_DIG))], ...(T.slOff ? [] : [["SL", frP(+sl.toFixed(TV_DIG)), "#f23645"]]), ...(T.tpOff ? [] : [["TP", frP(+T.tp.toFixed(TV_DIG)), "#089981"], ["RR", frN(Math.abs(T.tp - T.entry) / rk, 2)]]), ...(T.closeT ? [["Sortie", (T.r != null && Math.abs(T.r) < 0.005 ? "BE" : { Manuel: "Main" }[T.reason]) || T.reason || frP(T.exit)], ["Durée", altDur(T.closeT - T.openT)]] : [])]; x = 14 * dpr;
+        const pdT = [...new Set((T.pd || []).map((q) => q.pd + (q.tf ? " " + q.tf : "")))].join(", "), tgT = ((T.form || {}).targets || []).join(", "), sz = nw ? 12 : 12.5; let ly = 46;
+        for (const [l, v, col] of cells) { if (!v) continue; if (nw && l === "RR") { ly = 65; x = 14 * dpr; } x = tx(l, x, ly, sz, 500, "#787b86"); x = tx(String(v), x + 5 * dpr, ly, sz, 700, col || "#131722") + 14 * dpr; }
+        tx([pdT, tgT && "cible " + tgT].filter(Boolean).join(", ") || "", 14 * dpr, ly + 19, sz, 600, "#131722"); }
+      else { c.fillStyle = "#131722"; c.font = `600 ${Math.round(13 * dpr)}px -apple-system, Segoe UI, sans-serif`; c.textBaseline = "middle";
+      c.fillText(`Emeieks · ${TV_PAIR} · ${TV_TFLAB[R.agg ? R.agg.min : 15] || ""} · Dukascopy`, 10 * dpr, hh / 2); const rtxt = ds + " (New York)"; c.fillStyle = "#787b86"; c.fillText(rtxt, cv.width - c.measureText(rtxt).width - 10 * dpr, hh / 2); }
+      c.fillStyle = "#131722"; c.font = `800 ${Math.round(15 * dpr)}px -apple-system, Segoe UI, sans-serif`; if (!T) c.fillText("Emeieks Trade", 10 * dpr, hh + shot.height + fh / 2);
       try { R.shotCap && R.shotCap(); } catch (e) {} /* image capturée : le graphique est libéré tout de suite */
       let out = cv; if (small) { const k = Math.min(1, 2400 / cv.width); out = document.createElement("canvas"); out.width = Math.round(cv.width * k); out.height = Math.round(cv.height * k); out.getContext("2d").drawImage(cv, 0, 0, out.width, out.height); }
       const blob = await new Promise((r) => out.toBlob(r, small ? "image/jpeg" : "image/png", small ? 0.92 : undefined)); const name = `${TV_PAIR}_${new Date(bt * 1000).toISOString().slice(0, 16).replace(/[:T]/g, "-")}.png`;
@@ -1693,7 +1702,7 @@ function BacktestLab0({ onSave, onDelete, appTrades = [], getApp }) {
   const asProv = (orig) => { const r = orig(), q = R.shotRange || (R.realRange && R.trades.some((x) => x.real && x.status === "open") ? R.realRange : null); if (!q || !r || !r.priceRange) return r; return { ...r, priceRange: { minValue: Math.min(r.priceRange.minValue, q[0]), maxValue: Math.max(r.priceRange.maxValue, q[1]) } }; };
   const frameTrade = (tr) => { const undo = []; try { const ts = R.chart.timeScale(), lr = ts.getVisibleLogicalRange(); const data = R.series.data ? R.series.data() : [];
       const ix = (t) => { let lo = 0, hi = data.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (data[m].time <= t) lo = m; else hi = m - 1; } return lo; };
-      if (data.length && lr) { const a = ix(tr.openT), b = Math.max(ix(tr.closeT || tr.openT), tr.endT ? ix(tr.endT) : 0); const len = Math.max(4, b - a), span = Math.max(140, len * 3); /* photo : beaucoup d'avant (contexte), le trade entier, un tout petit peu d'après */ ts.setVisibleLogicalRange({ from: a - (span - len) * 0.85, to: b + Math.max(6, (span - len) * 0.15) }); undo.push(() => ts.setVisibleLogicalRange(lr)); }
+      if (data.length && lr) { const a = ix(tr.openT), b = Math.max(ix(tr.closeT || tr.openT), tr.endT ? ix(tr.endT) + Math.max(0, Math.min(40, (tr.endT - data[data.length - 1].time) / tfSec())) : 0); const len = Math.max(4, b - a), span = Math.max((boxRef.current?.clientWidth || 900) < 560 ? 64 : 140, len * 3); /* photo : beaucoup d'avant (contexte), le trade entier, un tout petit peu d'après */ ts.setVisibleLogicalRange({ from: a - (span - len) * 0.85, to: b + Math.max(9, (span - len) * 0.15) }); undo.push(() => ts.setVisibleLogicalRange(lr)); }
       const ps = [tr.entry, tr.sl0 ?? tr.sl, tr.sl, tr.tp, tr.exit].filter((x) => x != null && isFinite(x)); const lo = Math.min(...ps), hi = Math.max(...ps), pad = (hi - lo) * 0.35;
       R.shotRange = [lo - pad, hi + pad]; R.series.applyOptions({ autoscaleInfoProvider: asProv });
       undo.push(() => { R.shotRange = null; R.chart.timeScale().applyOptions({}); }); } catch (e) {} return () => undo.reverse().forEach((f) => { try { f(); } catch (e) {} }); };
@@ -1701,7 +1710,9 @@ function BacktestLab0({ onSave, onDelete, appTrades = [], getApp }) {
   /* la photo n'interrompt jamais le backtest : elle attend 1,5 s sans aucun geste ; si tu reprends pendant la photo, elle s'annule tout de suite et se refera plus tard */
   const act = R.act = () => { R.lastAct = performance.now(); if (R.shotCancel) R.shotCancel(); };
   const autoShot = R.autoShot = (tr) => { const J = (R.shotJobs = R.shotJobs || []); if (!J.includes(tr)) J.push(tr); };
-  R.shotPump = () => { const J = R.shotJobs; if (!J || !J.length || R.shotBusy || R.trip || R.fk || R.playingNow || R.drag || R.dragS || R.pend || R.selBar || document.hidden || !R.chart || !R.rows || !boxRef.current || !boxRef.current.clientWidth) return; if (performance.now() - (R.lastAct || 0) < 1500) return;
+  /* photo manquée (page rechargée, marché changé trop vite) : refaite toute seule */
+  R.shotMiss = () => { if (R.shotSeen === TV_PAIR || !window.TJP_BT_GET || !R.rows || R.demo) return; R.shotSeen = TV_PAIR; const now = R.rows[R.ci][0]; R.trades.filter((t) => t.status === "closed" && t.appId && !t.bot && !t.sim && !t.real && !t.potential && (t.closeT || 0) <= now).slice(-12).forEach((t) => { const j = window.TJP_BT_GET(t.appId); if (j && !j.screenshotAfter && !j.screenshotBefore) autoShot(t); }); };
+  R.shotPump = () => { if (R.shotSeen !== TV_PAIR && performance.now() > 6000) R.shotMiss(); const J = R.shotJobs; if (!J || !J.length || R.shotBusy || R.trip || R.fk || R.playingNow || R.drag || R.dragS || R.pend || R.selBar || document.hidden || !R.chart || !R.rows || !boxRef.current || !boxRef.current.clientWidth) return; if (performance.now() - (R.lastAct || 0) < 1500) return;
     const now = R.rows[R.ci][0], k = J.findIndex((t) => (!t.pair || t.pair === TV_PAIR) && (t.closeT || 0) <= now); if (k < 0) return; autoShot1(J.splice(k, 1)[0]); };
   const autoShot1 = (tr) => { R.shotBusy = true; const prev = R.selTr, hid0 = R.hidden; R.hidden = false; R.selTr = tr; R.shotMode = true; /* dessins toujours sur la photo */ R.dirty = true;
     /* le graphique ne bouge plus à l'écran : on fige l'image actuelle par-dessus pendant le cadrage de la photo */
@@ -2014,7 +2025,7 @@ function BacktestLab0({ onSave, onDelete, appTrades = [], getApp }) {
     if (!R.rows) return; act();
     if (R.fk) { setMsg("Fictif à garder"); setPlaying(false); return; }
     if (R.trip) { tripStep(n); return; }
-    { const nf = R.trades.find((t) => t.needForm && t.status !== "closed"); if (nf && R.setChk) { R.setChk({ side: nf.side, tr: nf }); try { R.setPlay && R.setPlay(false); } catch (e) {} return; } }
+    { const nf = R.trades.find((t) => t.needForm && t.status !== "closed"); if (nf && R.setChk) { R.formGo = R.playingNow ? 1 : 0; R.setChk({ side: nf.side, tr: nf }); try { R.setPlay && R.setPlay(false); } catch (e) {} return; } }
     const end = Math.min(R.rows.length - 1, R.ci + n), seen0 = R.unseenAdd || 0;
     while (R.ci < end) {
       R.ci++; fill(R.ci); yearCheck(R.rows[R.ci][0]); if (R.botOn) botTick();
@@ -2075,7 +2086,7 @@ function BacktestLab0({ onSave, onDelete, appTrades = [], getApp }) {
   function examTick() { const E = R.exam; if (!E || E.phase !== "play") return; const it = E.q[E.i]; const now = R.rows[R.ci][0]; const open = R.trades.slice(E.t0).some((x) => x.status === "open"); if (now >= it.t + 12 * 3600 && !open) examJudge(); }
   const stepMinutes = () => { const fl = R.cfg.hideFlat ? tvFlatRun(R.rows, R.ci) : R.ci; if (fl > R.ci) { step(fl - R.ci); return; } const target = R.rows[R.ci][0] + stepTf * 60; let i = R.ci; while (i < R.rows.length - 1 && R.rows[i + 1][0] <= target) i++; step(Math.max(1, i - R.ci)); };
   /* lecture fluide façon TradingView : au lieu de sauter d'un pas entier, le replay avance minute par minute (≈30 images/s), la bougie se construit en direct */
-  useEffect(() => { if (!playing) return; const ms = TV_SPEEDS.find((s) => s[0] === spd)[1]; const perMs = (stepTf * 60) / ms; let raf = 0, last = performance.now(), acc = 0, prevDraw = 0;
+  useEffect(() => { if (!playing) return; if (!R.trip && !R.fk && R.trades.some((t) => t.needForm && t.status !== "closed")) { step(1); return; } /* trade à décrire : le panneau s'ouvre dès Play, même en vitesse lente */ const ms = TV_SPEEDS.find((s) => s[0] === spd)[1]; const perMs = (stepTf * 60) / ms; let raf = 0, last = performance.now(), acc = 0, prevDraw = 0;
     const loop = (now) => { raf = requestAnimationFrame(loop); if (!R.rows) return; acc += Math.min(250, now - last) * perMs; last = now; if (now - prevDraw < 33) return; prevDraw = now;
       if (acc < 1) return;
       /* trou du week-end (ou données manquantes) : on saute directement à la prochaine bougie au lieu d'attendre 48 h de replay */
@@ -2164,14 +2175,14 @@ function BacktestLab0({ onSave, onDelete, appTrades = [], getApp }) {
   R.fkDesc = fkDescM; R.fkRes = fkOne; R.fkOut = fkOut;
   const fkLots = (f) => { const d = Math.abs(f.entry - f.sl) / TV_PIP; if (d > 0) { f.lots = tvLots(balance(), f.riskPct ?? R.cfg.risk, d); f.risk = d * TV_PIPVAL * f.lots; } };
   const fkEntry = (f, pr) => { const g = TV_PIP; if ((pr - f.sl) * f.side < g || (f.tp - pr) * f.side < g) return; f.entry = pr; fkLots(f); R.dirty = true; };
-  const fkStart = (tr, id) => { if (!tr || R.demo || !R.rows) return; if (R.fk) return; tr = tr.trip || tr; if (tr.slOff || tr.tpOff) { setMsg("SL, TP requis"); return; }
+  const fkStart = (tr, id) => { if (!tr || R.demo || !R.rows) return; if (R.fk) return; tr = tr.trip || tr; if (tr.slOff || tr.tpOff) { setMsg("SL, TP requis"); return; } if (R.shotCancel) R.shotCancel();
     if (!R.trip && R.rows[R.ci][0] !== R.rows[iAt(tT0(tr))][0]) tripStart(tr, "pre"); else if (R.trip && R.ci !== iAt(tT0(tr))) tripGo(iAt(tT0(tr)));
     const o = id && (tr.fakes || []).find((x) => x.id === id), t0 = tT0(tr), f = { id: "fk" + Date.now(), fake: true, sim: true, type: "lmt", side: tr.side, entry: o ? o.e : tr.entry, sl: o ? o.sl : tr.sl0 ?? tr.sl, tp: o ? o.tp : tr.tp, lots: tr.lots, risk: tr.risk, riskPct: tr.riskPct, status: "pending", placedT: t0, openT: t0, anchorT: tr.anchorT, endT: tr.endT, tf: tr.tf, pd: [], noBE: true, beDone: true };
     { let c = 0; const u = new Set((tr.fakes || []).map((x, i) => fkPal(x, i).c)); while (u.has(c)) c++; const p = o ? fkPal(o, tr.fakes.indexOf(o)) : fkPal({ c }); f.c = p.c; f.col = p.d; f.nm = p.n; f.lt = p.l; }
     f.sl0 = f.sl; fkLots(f); setPlaying(false); setTool("cursor"); R.pend = null; R.sel = -1; R.fk = { tr, f, id: o ? id : null, v: viewTake(), sr: R.shotRange }; R.trades = [...R.trades, f]; R.selTr = f; setFk({ k: f.id, n: o ? tr.fakes.indexOf(o) + 1 : (tr.fakes || []).length + 1 }); R.dirty = true; rerender(); if (R.minis) R.minis.forEach((m) => m.redraw()); };
   const fkView = () => { try { const K = R.fk; if (!K) return; const nar = boxRef.current.clientWidth < 700, k = R.k, B = R.agg.bars, f = K.f, mn = K.tr; let lo = Math.min(f.sl, f.tp, f.entry, mn.sl0 ?? mn.sl, mn.tp), hi = Math.max(f.sl, f.tp, f.entry, mn.sl0 ?? mn.sl, mn.tp); const lr = nar ? { from: k - 30, to: k + 16 } : R.chart.timeScale().getVisibleLogicalRange() || { from: k - 90, to: k + 45 }; if (!nar && (lr.to < k + 28 || lr.from > k - 20 || lr.to > k + 200)) Object.assign(lr, { from: k - 90, to: k + 45 });
     for (let i = Math.max(0, Math.floor(lr.from)); i < k; i++) { lo = Math.min(lo, B[i].low); hi = Math.max(hi, B[i].high); } const p = nar ? 0.42 : 0.3; R.shotRange = [lo - ((hi - lo) * p) / (1 - p), hi + (hi - lo) * 0.06]; R.chart.timeScale().setVisibleLogicalRange(lr); R.series.applyOptions({ autoscaleInfoProvider: asProv }); R.series.priceScale().applyOptions({ autoScale: true }); R.dirty = true; } catch (e) {} };
-  const fkEnd = R.fkEnd = (keep) => { const K = R.fk; if (!K) return; const { tr, f, id } = K; R.fk = null; R.shotRange = K.sr || null; if (R.trip) tripView(); else { R.viewBack = K.v; viewPut(K.v); setTimeout(() => { if (R.viewBack === K.v) R.viewBack = null; }, 300); } R.drag = null; R.trades = R.trades.filter((x) => !x.fake); R.selTr = R.trip ? R.trip.g : R.trades.includes(tr) ? tr : null;
+  const fkEnd = R.fkEnd = (keep) => { const K = R.fk; if (!K) return; if (keep) { const g = TV_PIP * 0.5, sm = (o) => Math.abs(o.e - K.f.entry) < g && Math.abs(o.sl - K.f.sl) < g && Math.abs(o.tp - K.f.tp) < g; if (sm({ e: K.tr.entry, sl: K.tr.sl0 ?? K.tr.sl, tp: K.tr.tp }) || (K.tr.fakes || []).some((o) => o.id !== K.id && sm(o))) { setMsg("Identique, change-le"); return; } } const { tr, f, id } = K; R.fk = null; R.shotRange = K.sr || null; if (R.trip) tripView(); else { R.viewBack = K.v; viewPut(K.v); setTimeout(() => { if (R.viewBack === K.v) R.viewBack = null; }, 300); } R.drag = null; R.trades = R.trades.filter((x) => !x.fake); R.selTr = R.trip ? R.trip.g : R.trades.includes(tr) ? tr : null;
     if (keep) { const px = (v) => +v.toFixed(Math.max(5, TV_DIG)), x = { id: id || "f" + Date.now().toString(36), c: f.c, e: px(f.entry), sl: px(f.sl), tp: px(f.tp), d: fkDescF(tr, f) }; tr.fakes = id ? tr.fakes.map((y) => (y.id === id ? x : y)) : [...(tr.fakes || []), x]; if (tr.appId) R.saveApp(tr); }
     setFk(null); R.dirty = true; rerender(); if (R.minis) R.minis.forEach((m) => m.redraw()); };
   const recAsk = (tr) => { if (R.cfg.recap === false) return; if (R.playingNow) { R.goOn = true; setPlaying(false); } setTimeout(() => { if (!R.trip && !R.fk && !afterOf(tr)) setRec((v) => (v ? v : { one: tr.id })); else R.goOn = false; }, 1200); };
@@ -2269,20 +2280,20 @@ function BacktestLab0({ onSave, onDelete, appTrades = [], getApp }) {
   const drawsNear = (D, entry, t0) => JSON.parse(JSON.stringify((D || []).filter((d) => d.type !== "measure" && d.pts.some((q) => Math.abs(q.p - entry) <= 300 * TV_PIP) && (["hline", "hray"].includes(d.type) || d.pts.some((q) => q.t >= t0 - 45 * 86400 && q.t <= t0 + 2 * 86400))).slice(-80)));
   const away = () => { if (!R.trip && !R.fk) return false; setMsg(R.fk ? "Fictif à garder" : "Reviens au présent"); return true; };
   function order(side, opt = {}) {
-    if (!R.rows || away()) return;
+    if (!R.rows || away()) return; if (R.shotCancel) R.shotCancel();
     const DC = opt.bot ? { d: {}, out: null } : discNow(); if (DC.out && DC.out.length && DC.d.mode === "block") { setPlaying(false); setMsg("Trade bloqué : " + DC.out.join(" · ")); return; }
     const CK = R.cfg.check || {}; const needForm = ((CK.on && (CK.items || []).length) || R.cfg.tpanel !== false) && !opt.chk && !opt.bot && !!R.setChk; /* l'analyse avant trade s'ouvre quand tu avances (play / bougie suivante), pas tout de suite */
     const mkt = side > 0 ? ask() : bid();
-    const entry = opt.entry ?? mkt; const type = Math.abs(entry - mkt) < TV_PIP * 0.3 ? "mkt" : (side > 0) === (entry < mkt) ? "lmt" : "stp";
+    if (opt.entry != null) opt = { ...opt, entry: px(opt.entry) }; const entry = opt.entry ?? mkt; const type = Math.abs(entry - mkt) < TV_PIP * 0.3 ? "mkt" : (side > 0) === (entry < mkt) ? "lmt" : "stp";
     const dist = (opt.sl ? slP : autoDist()) * TV_PIP;
-    const sl = opt.sl ?? entry - side * dist, tp = opt.tp ?? entry + side * Math.abs(entry - sl) * (opt.rr ?? rr);
+    const sl = opt.sl ?? px(entry - side * dist), tp = opt.tp ?? px(entry + side * Math.abs(entry - sl) * (opt.rr ?? rr));
     const lots = opt.lots ?? lotsFor(Math.abs(entry - sl) / TV_PIP); /* calcul automatique : stake % (1 % par défaut), SL, paire, prix */
     if (R.seq == null) R.seq = Math.max(0, ...R.trades.map((x) => x.no || 0));
     R.seq += 1;
     const tr = { id: Date.now() + Math.random(), no: R.seq, pd: [], riskPct: R.cfg.risk, type, side, entry, sl, tp, sl0: sl, lots, lotsMan: opt.lots != null, status: type === "mkt" ? "open" : "pending", openT: R.rows[R.ci][0], placedT: R.rows[R.ci][0], anchorT: Math.min(opt.at ?? R.rows[R.ci][0], R.rows[R.ci][0]), tf: TV_TFLAB[(R.agg && R.agg.min) || tf] };
     tr.risk = (Math.abs(entry - sl) / TV_PIP) * TV_PIPVAL * lots; if (opt.chk && opt.chk.of) tr.chk = opt.chk; if (opt.form && !opt.form.skipped) { tr.form = opt.form; }
     if (opt.naked) { tr.slOff = true; tr.tpOff = true; } if (opt.naked) tr.tl = true; /* Buy / Sell : boîte comme TradingView (SL + TP 1 R) */ /* style TradeLocker : pas de SL / TP tant que tu ne les ajoutes pas */
-    tr.pd = [...autoPd(side, entry, R.rows[R.ci][0]), ...((tr.form && tr.form.pd) || []).map((x) => ({ pd: x.pd, tf: x.tf || TV_TFLAB[R.agg.min] }))];
+    tr.pd = [...autoPd(side, entry, R.rows[R.ci][0]), ...((tr.form && tr.form.pd) || []).map((x) => ({ pd: x.pd, tf: x.tf || (x.pd === "Sweep" || x.pd === "OTE" ? "" : TV_TFLAB[R.agg.min]) }))];
     tr.endT = tr.anchorT + 25 * tfSec(); /* largeur fixe comme TradingView */
     tr.drawSnap = drawsNear(R.draws, entry, R.rows[R.ci][0]);
     if (needForm) tr.needForm = true; if (DC.out) { tr.disc = DC.out; if (DC.out.length) setTimeout(() => setMsg("Hors règles : " + DC.out.join(" · ")), 0); }
@@ -2307,7 +2318,8 @@ function BacktestLab0({ onSave, onDelete, appTrades = [], getApp }) {
   /* un ordre en attente glissé de l'autre côté du prix change de nature : limite <-> stop (sinon il se remplirait tout de suite au mauvais prix) */
   const pendType = (tr) => { const m = tr.side > 0 ? ask() : bid(); if (tr.status === "pending") tr.type = (tr.side > 0) === (tr.entry < m) ? "lmt" : "stp"; };
   /* position ouverte : SL et TP restent du bon côté du prix actuel, comme chez un broker (sinon sortie à un prix que le marché n'offre pas) */
-  const lvlOk = (tr, kind, pr) => { if (tr.status !== "open" || R.rows[R.ci][0] < tr.openT) return pr; const m = tr.side > 0 ? bid() : ask(), g = TV_PIP * 0.1, S = tr.side; return kind === "sl" ? ((pr - m) * S > -g ? m - S * g : pr) : ((pr - m) * S < g ? m + S * g : pr); };
+  const px = (v) => +Number(v).toFixed(TV_DIG); /* prix posé à la souris : arrondi au tick du marché (or : 1091,76 et pas 1091,75948) */
+  const lvlOk = (tr, kind, pr) => { pr = px(pr); if (tr.status !== "open" || R.rows[R.ci][0] < tr.openT) return pr; const m = tr.side > 0 ? bid() : ask(), g = TV_PIP * 0.1, S = tr.side; return kind === "sl" ? ((pr - m) * S > -g ? m - S * g : pr) : ((pr - m) * S < g ? m + S * g : pr); };
   const adjST = (tr, kind, pr) => { if (tr.trip) return; if (R.fk && !tr.fake) return; if (tr.fake && kind === "entry") { fkEntry(tr, pr); return; } if (kind === "sl" || kind === "tp") pr = lvlOk(tr, kind, pr);
     if (kind === "tp" && (pr - tr.entry) * tr.side > 0) tr.tp = pr;
     if (kind === "sl" && (tr.entry - pr) * tr.side > 0) { tr.sl = pr;
@@ -2575,7 +2587,7 @@ function BacktestLab0({ onSave, onDelete, appTrades = [], getApp }) {
         c.restore(); }
       if (R.rewind && tr.status === "closed" && tr.openT > R.rows[R.ci][0]) continue; /* trade « du futur » après un retour en arrière : caché */
       if (tr.status === "closed" && (!R.cfg.showClosed || tr.hidden) && R.selTr !== tr && !tr.real && !tr.trip) continue; /* trade réel rejoué : il reste affiché avec son SL / TP de départ */ /* TP / SL / BE : la boîte disparaît du graphique, le trade reste dans Replay Trading */
-      const B = tradeBox(tr); if (!B || B.ye === null) continue; const rd = (v) => (v == null ? v : Math.round(v)), ye = rd(B.ye), ys = rd(B.ys), yt = rd(B.yt), x1 = Math.round(B.x1), x2 = Math.round(B.x2);
+      if (R.shotMode && R.selTr && R.selTr !== tr) continue; /* photo : seulement ce trade */ const B = tradeBox(tr); if (!B || B.ye === null) continue; if (R.shotMode && R.selTr === tr && tr.sl0 != null) B.ys = pToY(tr.sl0); /* photo : ton SL de départ, pas le BE */ const rd = (v) => (v == null ? v : Math.round(v)), ye = rd(B.ye), ys = rd(B.ys), yt = rd(B.yt), x1 = Math.round(B.x1), x2 = Math.round(B.x2);
       /* PD arrays + TF + target écrits dans le carré de la position */
       const info = () => { c = L; const f = tr.form; if (mute || !f || f.skipped || R.cfg.posInfo === false || tr.status === "closed" && R.selTr !== tr) return; const P0 = f.pd || [], pd = [...new Set(P0.filter((x) => x.tf || !P0.some((y) => y.pd === x.pd && y.tf)).map((x) => x.pd + (x.tf ? " " + x.tf : "")))], tg = f.targets || [];
         const l1 = pd.join(" · "), l2 = tg.length ? "Target " + tg.join(", ") : ""; if (!l1 && !l2) return; const yTop = yt != null && !tr.tpOff ? yt : ye; const up = tr.side > 0;
@@ -2609,8 +2621,8 @@ function BacktestLab0({ onSave, onDelete, appTrades = [], getApp }) {
         if (!tr.tpOff && yt != null) { c.fillStyle = tvAlpha(PS2.tp, 0.14); c.fillRect(x1, Math.min(ye, yt), x2 - x1, Math.abs(yt - ye)); c.strokeStyle = PS2.tp; c.strokeRect(xa, Math.round(Math.min(ye, yt)) + 0.5, wd, Math.round(Math.abs(yt - ye))); }
         if (!tr.slOff) { c.fillStyle = tvAlpha(PS2.sl, 0.14); c.fillRect(x1, Math.min(ye, ys), x2 - x1, Math.abs(ys - ye)); c.strokeStyle = PS2.sl; c.strokeRect(xa, Math.round(Math.min(ye, ys)) + 0.5, wd, Math.round(Math.abs(ys - ye))); }
         c.strokeStyle = "#131722"; c.beginPath(); c.moveTo(x1, Math.round(ye) + 0.5); c.lineTo(x2, Math.round(ye) + 0.5); c.stroke();
-        c.restore(); c = L; c.save(); c.font = "700 13px " + TV_FONT; c.textBaseline = "middle"; const lab = (y, t, col) => { const w = c.measureText(t).width + 12; c.fillStyle = col; c.fillRect(x1 + 4, y - 10, w, 20); c.fillStyle = "#fff"; c.fillText(t, x1 + 10, y); };
-        if (!tr.tpOff && yt != null) lab(yt + (yt < ye ? 13 : -13), "TP", PS2.tp); if (!tr.slOff) lab(ys + (ys < ye ? 13 : -13), "SL", PS2.sl); lab(ye + (tr.side > 0 ? 13 : -13), (tr.side > 0 ? "Long" : "Short") + (tr.r != null && tr.status === "closed" ? (tr.r >= 0 ? "  +" : "  ") + frN(tr.r, 2) + "R" : ""), tr.status === "closed" && tr.r != null ? (Math.abs(tr.r) < 0.1 ? "#787b86" : tr.r > 0 ? "#089981" : "#f23645") : "#131722"); c.restore(); } info(); c = U;
+        c.restore(); c = L; c.save(); c.font = "700 13px " + TV_FONT; c.textBaseline = "middle"; const lab = (y, t, col) => { const w = c.measureText(t).width + 12; c.fillStyle = col; c.fillRect(x2 + 4, y - 10, w, 20); c.fillStyle = "#fff"; c.fillText(t, x2 + 10, y); };
+        if (!tr.tpOff && yt != null) lab(yt, "TP", PS2.tp); if (!tr.slOff) lab(ys, "SL", PS2.sl); tagList.push(...(tr.tpOff ? [] : [[tr.tp, PS2.tp]]), [tr.entry, "#000000"], ...(tr.slOff ? [] : [[tr.sl0 ?? tr.sl, TV.red]])); c.restore(); } else info(); c = U;
       if (tr.status === "open") { const xn = Math.min(x2, tToX(now)), pn = tr.side > 0 ? bid() : ask(), yn = pToY(pn); c.fillStyle = (pn - tr.entry) * tr.side >= 0 ? "rgba(8,153,129,0.2)" : "rgba(242,54,69,0.2)"; c.fillRect(x1, Math.min(ye, yn), x2 - x1, Math.abs(yn - ye)); c.setLineDash([6, 6]); c.strokeStyle = "#000000"; c.lineWidth = 1; c.beginPath(); c.moveTo(x1, ye); c.lineTo(xn, yn); c.stroke(); c.setLineDash([]); tvArrow(c, x1, ye, xn, yn); }
       if (closed) { c.setLineDash([4, 4]); c.strokeStyle = "#000000"; c.lineWidth = 1; c.beginPath(); c.moveTo(x1, ye); c.lineTo(tToX(tr.closeT), pToY(tr.exit)); c.stroke(); c.setLineDash([]); tvArrow(c, x1, ye, tToX(tr.closeT), pToY(tr.exit)); }
       { const PS = TV_POS[tr.side > 0 ? "long" : "short"], ed = (yy, col) => { c.fillStyle = tvAlpha(col, 0.2); c.fillRect(x1, Math.round(yy), x2 - x1, 1); }; if (!tr.tpOff && yt != null) ed(yt, PS.tp); if (!tr.slOff && ys != null) ed(ys, PS.sl); } /* fin bord de couleur en haut et en bas, comme TradingView */
@@ -2619,7 +2631,7 @@ function BacktestLab0({ onSave, onDelete, appTrades = [], getApp }) {
       const hov = !(R.fk && !tr.fake) && R.mouse && R.mouse.x >= x1 - 6 && R.mouse.x <= x2 + 6 && R.mouse.y >= Math.min(ys, yt) - 8 && R.mouse.y <= Math.max(ys, yt) + 8;
       if (!R.shotMode && !mute && (R.selTr === tr || hov || (R.drag && R.drag.tr === tr))) { /* infos visibles seulement si la position est sélectionnée ou survolée */
         const dTp = Math.abs(tr.tp - tr.entry), dSl = Math.abs(tr.sl - tr.entry), dSl0 = Math.max(Math.abs((tr.sl0 ?? tr.sl) - tr.entry), tr.beDone ? 0 : dSl) || dSl;
-        const fx = (v) => v.toFixed(TV_DIG).replace(".", ","), pc = (v) => ((v / tr.entry) * 100).toFixed(3).replace(".", ","), pts = (v) => Math.round(v / 0.00001);
+        const fx = (v) => v.toFixed(TV_DIG).replace(".", ","), pc = (v) => ((v / tr.entry) * 100).toFixed(3).replace(".", ","), pts = (v) => Math.round(v * Math.pow(10, TV_DIG));
         const usd = (d) => frN((d / TV_PIP) * TV_PIPVAL * tr.lots);
         const lab = (lines, yAnchor, bg, below) => {
           c.font = "13px " + TV_FONT; const w = Math.max(...lines.map((l) => c.measureText(l).width)) + 14, h = lines.length * 17 + 6;
@@ -3172,7 +3184,7 @@ function BacktestLab0({ onSave, onDelete, appTrades = [], getApp }) {
         <button aria-label="Bougie suivante" onClick={() => { R.playing = false; setPlaying(false); nextCandle(); }} style={{ ...sq, width: 52, background: "#fff", color: "#131722" }}>{TvIco.fwd}</button>
       </div>
       {trip || fk ? null : pos ? <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-        <button onClick={() => { R.selTr = pos; R.dirty = true; rerender(); }} style={{ ...sq, flex: 1, minWidth: 0, justifyContent: "flex-start", gap: 8, padding: "0 12px" }}><b style={{ color: pos.side > 0 ? "#4ecda0" : "#ff7a85" }}>{pos.side > 0 ? "Long" : "Short"}</b><span className="tnum" style={{ color: pos.status !== "open" ? "#9aa0ad" : pl >= 0 ? "#4ecda0" : "#ff7a85", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{pos.status !== "open" ? "En attente" : `${rNow >= 0 ? "+" : "−"}${frN(Math.abs(rNow), 2)}R · ${pl >= 0 ? "+" : "−"}$${Math.abs(pl).toFixed(0)}`}</span></button>
+        <button onClick={() => { R.selTr = pos; R.dirty = true; rerender(); }} style={{ ...sq, flex: 1, minWidth: 0, justifyContent: "flex-start", gap: 8, padding: "0 12px" }}><b style={{ color: pos.side > 0 ? "#4ecda0" : "#ff7a85" }}>{pos.side > 0 ? "Long" : "Short"}</b><span className="tnum" style={{ color: pos.status !== "open" ? "#9aa0ad" : pl >= 0 ? "#4ecda0" : "#ff7a85", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{pos.status !== "open" ? "En attente" : `${rNow >= 0 ? "+" : "−"}${frN(Math.abs(rNow), 2)}R, ${pl >= 0 ? "+" : "−"}${Math.abs(pl).toFixed(0)}\u00a0$`}</span></button>
         {pos.status === "open" && <button onClick={() => toBE(pos)} style={{ ...sq, padding: "0 14px" }}>BE</button>}
         <button onClick={() => closeOne(pos)} style={{ ...sq, padding: "0 14px", background: "#f23645" }}>{pos.status === "open" ? "Fermer" : "Annuler"}</button>
       </div> : <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
@@ -3516,7 +3528,7 @@ function BacktestLab0({ onSave, onDelete, appTrades = [], getApp }) {
               </div>}
             </div>
             <span style={{ width: 1, height: 20, background: TV.border, margin: "0 6px" }} />
-            <TvBtn title="Lecture / pause (Espace)" onClick={() => setPlaying((p) => !p)} style={{ padding: "5px 7px" }}>{playing ? TvIco.pause : TvIco.play}</TvBtn>
+            <TvBtn title="Lecture / pause" onClick={() => setPlaying((p) => !p)} style={{ padding: "5px 7px" }}>{playing ? TvIco.pause : TvIco.play}</TvBtn>
             <TvBtn title="Bougie suivante (Espace)" onClick={() => { R.playing = false; setPlaying(false); nextCandle(); }} style={{ padding: "5px 5px" }}>{TvIco.fwd}</TvBtn>
             <select value={spd} onChange={(e) => { setSpd(+e.target.value); e.target.blur(); }} title="Vitesse" className="tv-plainsel" style={{ border: "none", background: "transparent", fontSize: 14, fontWeight: 500, color: TV.text, cursor: "pointer", padding: "4px 6px" }}>{TV_SPEEDS.map(([v]) => <option key={v} value={v}>{String(v).replace(".", ",")}x</option>)}</select>
             <select value={stepTf} onChange={(e) => { setStepTf(+e.target.value); e.target.blur(); }} title="Pas de lecture" className="tv-plainsel" style={{ border: "none", background: "transparent", fontSize: 14, fontWeight: 500, color: TV.text, cursor: "pointer", padding: "4px 6px" }}>{TV_TFS.slice(0, 10).map(([n, m]) => <option key={n} value={m}>{n}</option>)}</select>
@@ -3543,7 +3555,7 @@ function BacktestLab0({ onSave, onDelete, appTrades = [], getApp }) {
               </div>
               {!tkMin && <>
               {(() => { /* position en cours : résultat en direct, BE et fermeture sans quitter le graphique */ const po = [...R.trades].reverse().find((t) => t.status !== "closed" && !t.sim && !t.bot); if (!po) return null; const op = po.status === "open", mv = ((po.side > 0 ? bid() : ask()) - po.entry) * po.side, d0 = Math.abs(po.entry - (po.sl0 ?? po.sl)), rn = d0 ? mv / d0 : 0, pl = (mv / TV_PIP) * TV_PIPVAL * po.lots; const b2 = { border: "none", borderRadius: 6, height: 28, padding: "0 12px", fontFamily: "inherit", fontSize: 12.5, fontWeight: 700, cursor: "pointer", color: "#fff" };
-                return <div className="tnum" style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 10px", borderBottom: "1px solid #2A3654", fontSize: 13.5 }}><b style={{ color: po.side > 0 ? G : Rd }}>{po.side > 0 ? "Long" : "Short"}</b><b style={{ flex: 1, whiteSpace: "nowrap", color: !op ? mu : pl >= 0 ? G : Rd }}>{op ? `${rn >= 0 ? "+" : "−"}${frN(Math.abs(rn), 2)}R   ${pl >= 0 ? "+" : "−"}$${Math.abs(pl).toFixed(2)}` : "En attente"}</b>
+                return <div className="tnum" style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 10px", borderBottom: "1px solid #2A3654", fontSize: 13.5 }}><b style={{ color: po.side > 0 ? G : Rd }}>{po.side > 0 ? "Long" : "Short"}</b><b style={{ flex: 1, whiteSpace: "nowrap", color: !op ? mu : pl >= 0 ? G : Rd }}>{op ? `${rn >= 0 ? "+" : "−"}${frN(Math.abs(rn), 2)}R   ${fmtUsdSigned(pl)}` : "En attente"}</b>
                   {op && po.sl !== po.entry && <button onClick={() => toBE(po)} disabled={mv <= 0} title={mv > 0 ? "SL au BE" : "Gain requis"} style={{ ...b2, background: "#2A3654", opacity: mv > 0 ? 1 : 0.45 }}>BE</button>}<button onClick={() => closeOne(po)} style={{ ...b2, background: "#F23645" }}>{op ? "Fermer" : "Annuler"}</button></div>; })()}
               <div className="tnum" style={{ display: "flex", justifyContent: "space-between", padding: "7px 10px 4px", fontSize: 12.5 }}><b style={{ color: Rd }}>{frP(bid().toFixed(TV_DIG))}</b><span style={{ color: mu }}>Marge {tvMoney(mg)}, {frN((mg / eq) * 100, 1)} %</span><b style={{ color: G }}>{frP(ask().toFixed(TV_DIG))}</b></div>
               <div style={{ display: "flex", gap: 8, padding: "4px 10px 10px", alignItems: "stretch" }}>
@@ -3555,7 +3567,7 @@ function BacktestLab0({ onSave, onDelete, appTrades = [], getApp }) {
                 </div>
                 {bt(1)}
               </div>
-              {!propS && (() => { const cl = R.trades.filter((t) => t.status === "closed" && !t.bot && !t.sim && !t.real && !t.potential), be = cl.filter((t) => tvIsBE(t)).length, w = cl.filter((t) => t.pnl > 0 && !tvIsBE(t)).length, rs = cl.reduce((a, t) => a + (t.r || 0), 0); return <div className="tnum" style={{ display: "flex", justifyContent: "space-between", padding: "0 10px 9px", fontSize: 12, color: mu }}><span>{tvMoney(balance())}</span><span>{cl.length} trade{cl.length > 1 ? "s" : ""}{cl.length ? `, ${Math.round((w / cl.length) * 100)} % gagnés` : ""}</span><b style={{ color: rs > 0 ? G : rs < 0 ? Rd : mu }}>{rs >= 0 ? "+" : "−"}{frN(Math.abs(rs), 2)} R</b></div>; })()}</>}
+              {!propS && (() => { const cl = R.trades.filter((t) => t.status === "closed" && !t.bot && !t.sim && !t.real && !t.potential), be = cl.filter((t) => tvIsBE(t)).length, w = cl.filter((t) => t.pnl > 0 && !tvIsBE(t)).length, rs = cl.reduce((a, t) => a + (t.r || 0), 0); return <div className="tnum" style={{ display: "flex", justifyContent: "space-between", padding: "0 10px 9px", fontSize: 12, color: mu }}><span>{tvMoney(balance())}</span><span>{cl.length} trade{cl.length > 1 ? "s" : ""}{cl.length ? `, ${cl.length - be ? Math.round((w / (cl.length - be)) * 100) : 0} % gagnés` : ""}</span><b style={{ color: rs > 0 ? G : rs < 0 ? Rd : mu }}>{rs >= 0 ? "+" : "−"}{frN(Math.abs(rs), 2)} R</b></div>; })()}</>}
             </div>; }} />}
           {/* boutons de l'échelle : A = ajustement auto, » = revenir aux dernières bougies */}
           <div style={{ position: "absolute", right: 4, bottom: 32, zIndex: 6, display: "flex", gap: 4 }}>
@@ -3583,7 +3595,7 @@ function BacktestLab0({ onSave, onDelete, appTrades = [], getApp }) {
           {flash && <div key={flash.k} style={{ position: "absolute", left: "50%", top: "38%", zIndex: 40, pointerEvents: "none", animation: "tjpPop 1.9s ease forwards", display: "flex", flexDirection: "column", alignItems: "center", gap: 4, padding: "16px 26px", borderRadius: 18, background: flash.be ? "rgba(30,32,38,.92)" : flash.w ? "rgba(8,153,129,.94)" : "rgba(242,54,69,.94)", color: "#fff", boxShadow: "0 18px 50px rgba(0,0,0,.35)", fontFamily: "Inter, -apple-system, sans-serif" }}>
             <style>{"@keyframes tjpPop{0%{opacity:0;transform:translate(-50%,10px) scale(.85)}12%{opacity:1;transform:translate(-50%,0) scale(1.04)}20%{transform:translate(-50%,0) scale(1)}80%{opacity:1}100%{opacity:0;transform:translate(-50%,-14px) scale(.98)}}"}</style>
             <div style={{ fontSize: 13, fontWeight: 800, letterSpacing: 0.6, opacity: 0.9 }}>{flash.txt.toUpperCase()}</div>
-            <div style={{ fontSize: 30, fontWeight: 800, whiteSpace: "nowrap" }}>{(flash.usd >= 0 ? "+" : "−") + Math.abs(flash.usd).toFixed(2)} $</div>
+            <div style={{ fontSize: 30, fontWeight: 800, whiteSpace: "nowrap" }}>{fmtUsdSigned(flash.usd)}</div>
             <div style={{ fontSize: 13, fontWeight: 700, opacity: 0.9 }}>{frS(flash.r, 2)} R</div>
           </div>}
           {msg && <div onClick={() => setMsg("")} style={{ position: "absolute", top: 70, left: "50%", transform: "translateX(-50%)", zIndex: 6, background: TV.text, color: "#fff", padding: "8px 14px", borderRadius: 6, fontSize: 13, cursor: "pointer" }}>{msg}</div>}
@@ -3591,7 +3603,7 @@ function BacktestLab0({ onSave, onDelete, appTrades = [], getApp }) {
       </div>
 
       {drawSet >= 0 && R.draws[drawSet] && <TvDrawSettings tab0={R.drawTab} d={R.draws[drawSet]} onClose={() => setDrawSet(-1)} onApply={(v) => { R.draws[drawSet] = v; setDrawSet(-1); R.dirty = 1; rerender(); if (R.minis) R.minis.forEach((m) => m.redraw()); }} />}
-      {chkQ && <TvTradePanel zones={(() => { try { const px = chkQ.tr ? chkQ.tr.entry : R.rows[R.ci][4]; return (R.draws || []).filter((d) => d.type === "rect" && d.kind && d.pts && d.pts.length > 1).map((d) => { const a = Math.min(d.pts[0].p, d.pts[1].p), b2 = Math.max(d.pts[0].p, d.pts[1].p); return { kind: d.kind, tf: d.tf || "", dist: px >= a && px <= b2 ? 0 : Math.min(Math.abs(px - a), Math.abs(px - b2)), t: Math.max(d.pts[0].t, d.pts[1].t) }; }).sort((x, y) => x.dist - y.dist || y.t - x.t); } catch (e) { return []; } })()} strat={(curSess() || {}).strat} items={(cfg.check || {}).on ? (cfg.check || {}).items || [] : []} side={chkQ.side} bias={null} key={chkQ.tr ? chkQ.tr.id : "new"} hide={!!fk} tr={chkQ.tr || null} mine={chkQ.tr ? fkDescM(chkQ.tr) : null} onAdd={() => fkStart(chkQ.tr)} onEdit={(id) => fkStart(chkQ.tr, id)} onDel={(id) => fkDel(chkQ.tr, id)} onClose={() => { if (chkQ && chkQ.tr) chkQ.tr.needForm = false; setChkQ(null); }} onGo={(d) => { const q = chkQ; setChkQ(null); if (q.tr) { const t = q.tr; t.needForm = false; if (d.chk && d.chk.of) t.chk = d.chk; if (!R.trip && t.placedT === R.rows[R.ci][0]) t.drawSnap = drawsNear(R.draws, t.entry, t.placedT); if (!d.skipped) { t.form = d; const old = t.pd || []; t.pd = [...old, ...((d.pd || []).map((x) => ({ pd: x.pd, tf: x.tf || TV_TFLAB[R.agg.min] }))).filter((x) => !old.some((y) => y.pd === x.pd && y.tf === x.tf))]; if (t.appId) R.saveApp(t); } if (R.trip) tripEnd(); R.dirty = true; rerender(); setTimeout(() => R.snapNow(true), 0); return; } order(q.side, { ...q.opt, chk: d.chk || { skip: 1 }, form: d }); }} />}
+      {chkQ && <TvTradePanel zones={(() => { try { const px = chkQ.tr ? chkQ.tr.entry : R.rows[R.ci][4]; return (R.draws || []).filter((d) => d.type === "rect" && d.kind && d.pts && d.pts.length > 1).map((d) => { const a = Math.min(d.pts[0].p, d.pts[1].p), b2 = Math.max(d.pts[0].p, d.pts[1].p); return { kind: d.kind, tf: d.tf || "", dist: px >= a && px <= b2 ? 0 : Math.min(Math.abs(px - a), Math.abs(px - b2)), t: Math.max(d.pts[0].t, d.pts[1].t) }; }).sort((x, y) => x.dist - y.dist || y.t - x.t); } catch (e) { return []; } })()} strat={(curSess() || {}).strat} items={(cfg.check || {}).on ? (cfg.check || {}).items || [] : []} side={chkQ.side} bias={null} key={chkQ.tr ? chkQ.tr.id : "new"} hide={!!fk} tr={chkQ.tr || null} mine={chkQ.tr ? fkDescM(chkQ.tr) : null} onAdd={() => fkStart(chkQ.tr)} onEdit={(id) => fkStart(chkQ.tr, id)} onDel={(id) => fkDel(chkQ.tr, id)} onClose={() => { if (chkQ && chkQ.tr) chkQ.tr.needForm = false; setChkQ(null); }} onGo={(d) => { const q = chkQ; setChkQ(null); if (q.tr) { const t = q.tr; t.needForm = false; if (d.chk && d.chk.of) t.chk = d.chk; if (!R.trip && t.placedT === R.rows[R.ci][0]) t.drawSnap = drawsNear(R.draws, t.entry, t.placedT); if (!d.skipped) { t.form = d; const old = t.pd || []; t.pd = [...old, ...((d.pd || []).map((x) => ({ pd: x.pd, tf: x.tf || (x.pd === "Sweep" || x.pd === "OTE" ? "" : TV_TFLAB[R.agg.min]) }))).filter((x) => !old.some((y) => y.pd === x.pd && y.tf === x.tf))]; if (t.appId) R.saveApp(t); } if (R.trip) tripEnd(); R.dirty = true; rerender(); setTimeout(() => R.snapNow(true), 0); if (R.formGo && !R.trip && t.status !== "closed") setPlaying(true); R.formGo = 0; return; } order(q.side, { ...q.opt, chk: d.chk || { skip: 1 }, form: d }); }} />}
       {showSet && <TvSettings years={tradedYears()} onClearAll={() => { clearAll(); setShowSet(false); }} curYear={R.rows ? tvYear(R.rows[R.ci][0]) : undefined} onClearYear={(y) => { clearYear(y); setShowSet(false); }} cfg={cfg} onClose={() => { setShowSet(false); setSetTab(null); }} initTab={setTabQ} onApply={(v) => { setCfg(v); setShowSet(false); setSetTab(null); }} onLive={(v) => setCfg(v)} onImport={() => fileRef.current.click()} onCloseAll={closeAll} onReset={() => { R.trades = []; R.draws = []; rerender(); }} fav={fav} />}
       {yMap && R.rows && <YearMap years={years} cur={yearNow()} sum={yearSum} pct={yearPct} onGo={(y) => yearGo(y)} onClose={() => setYMap(false)} narrow={narrowL} />}
       {yEnd && <YearEnd s={yEnd} next={yEnd.last ? null : yEnd.y + 1} narrow={narrowL} onClose={() => setYEnd(null)} onNext={() => { const l = yEnd.last; setYEnd(null); if (l) setYMap(true); else { R.yEndOn = false; setPlaying(true); } }} />}
@@ -3777,13 +3789,13 @@ const TV_CONCEPTS = [
   ["FVG", ["fvg", "fair value gap", "imbalance", "desequilibre", "gap de valeur"]],
   ["Breaker", ["breaker", "breaker block", "bb ", "bloc breaker"]],
   ["OB", ["order block", "orderblock", "ob ", "ob+", "ob-", "bloc d'ordre", "bloc d ordre", "bloc ordre"]],
-  ["OTE", ["ote", "optimal trade entry", "0.618", "0,618", "0.705", "0,705", "0.79", "0,79", "62%", "70.5", "79%", "fibo", "fib ", "retracement"]],
+  ["OTE", ["ote", "optimal trade entry", "0.618", "0,618", "0.705", "0,705", "0.79", "0,79", "62%", "70.5", "70,5", "79%", "fibo", "fib "]],
   ["Équilibre 0.5", ["0.5", "0,5", "50%", "equilibrium", "equilibre", "mi-range", "milieu du range"]],
   ["Discount", ["discount", "zone discount", "en discount"]],
   ["Premium", ["premium", "zone premium", "en premium"]],
-  ["Sweep", ["sweep", "swept", "liquidity sweep", "sweep liquidity", "prise de liquidite", "pris la liquidite", "chasse aux stops", "stop hunt", "raid", "grab", "liquidity grab", "purge", "run on liquidity", "liquidite prise", "balaye"]],
-  ["BSL", ["bsl", "buy side", "buyside", "buy-side", "liquidite haute", "equal highs", "eqh", "sommets egaux"]],
-  ["SSL", ["ssl", "sell side", "sellside", "sell-side", "liquidite basse", "equal lows", "eql", "creux egaux"]],
+  ["Sweep", ["sweep", "swept", "liquidity sweep", "sweep liquidity", "prise de liquidite", "pris la liquidite", "chasse aux stops", "stop hunt", "raid", "grab", "liquidity grab", "purge", "purgee", "liquidites prises", "liquidite asia prise", "liquidite prise en", "run on liquidity", "liquidite prise", "balaye", "balayee", "balayage"]],
+  ["BSL", ["bsl", "buy side", "buyside", "buy-side", "liquidite haute", "liquidite au-dessus", "liquidite au dessus", "liquidite en haut", "equal highs", "eqh", "sommets egaux"]],
+  ["SSL", ["ssl", "sell side", "sellside", "sell-side", "liquidite basse", "liquidite sous", "liquidite en dessous", "liquidite en bas", "equal lows", "eql", "creux egaux"]],
   ["PDH/PDL", ["pdh", "pdl", "previous day high", "previous day low", "plus haut d'hier", "plus bas d'hier", "haut de la veille", "bas de la veille"]],
   ["PWH/PWL", ["pwh", "pwl", "previous week", "semaine derniere", "haut de la semaine", "bas de la semaine"]],
   ["MSS", ["mss", "market structure shift", "changement de structure", "shift de structure", "choch", "change of character"]],
@@ -3793,7 +3805,7 @@ const TV_CONCEPTS = [
   ["Judas", ["judas", "fausse cassure", "fake out", "fakeout", "false break"]],
   ["Silver Bullet", ["silver bullet"]],
   ["Killzone LDN", ["london", "londres", "ldn", "session de londres", "london open"]],
-  ["Killzone NY", ["new york", "ny am", "ny open", "session new york", " ny "]],
+  ["Killzone NY", ["new york", "ny am", "ny open", "session new york", "killzone ny", "session ny", "ny"]],
   ["Asia", ["asia", "asie", "asian range", "range asiatique"]],
   /* termes ICT en plus */
   ["CISD", ["cisd", "change in state of delivery", "changement d'etat de livraison"]],
@@ -3876,12 +3888,16 @@ function tvParseTrade(text) {
   for (const [name, keys] of TV_CONCEPTS) for (const k of keys) { const kk = k.endsWith(" ") ? k : k; let p = s.indexOf(kk.startsWith(" ") ? kk : (/^[a-z0-9]/.test(kk) ? kk : kk)); while (p >= 0) { const before = s[p - 1], after = s[p + kk.length]; const okL = !/[a-z0-9]/.test(before || " ") || !/^[a-z0-9]/.test(kk), okR = !/[a-z0-9]/.test(after || " ") || !/[a-z0-9]$/.test(kk.trim()) || kk.endsWith(" ");
       if (okL && okR && !taken.some(([a, b]) => p < b && p + kk.length > a)) { taken.push([p, p + kk.length]); found.push({ name, i: p, j: p + kk.length }); }
       p = s.indexOf(kk, p + 1); } }
+  for (let q = tfs.length - 1; q >= 0; q--) if (found.some((f) => tfs[q].i < f.j && tfs[q].j > f.i)) tfs.splice(q, 1); /* « previous day high » : « day » n'est pas une timeframe */
+  /* niveau pris (« sweep Asia low », « haut de Londres balayé ») : c'est un sweep, pas une cible */
+  for (const f of found) if (TV_TARGETS.includes(f.name)) f.sw = /(?:sweep\w*|swept|prises?|pris|raid|grab|purge\w*|chasse\w*|ramasse\w*|balay\w*)(?: (?:de|du|des|la|le|les|sur|on|of|the|l'|d'))* ?(?:de |du |l'|la |le )*$/.test(s.slice(Math.max(0, f.i - 30), f.i)) || /^ ?(?:a ete |est |etait |vient d'etre )?(?:balaye|prise?\b|sweep|swept|purge|raid)/.test(s.slice(f.j, f.j + 28));
+  if (found.some((f) => f.sw) && !found.some((f) => f.name === "Sweep")) { const f = found.find((x) => x.sw); found.push({ name: "Sweep", i: f.i, j: f.i }); }
   /* un FVG générique devient BISI/SIBI s'il y a déjà la version précise */
   const names = new Set(found.map((f) => f.name)); const items = [];
   const F = found.sort((a, b) => a.i - b.i).filter((f) => !(f.name === "FVG" && (names.has("BISI") || names.has("SIBI") || names.has("IFVG"))));
   /* chaque timeframe va au concept le plus proche (priorité à celui écrit juste avant : « BISI H4 », « BOS sur le 1h ») */
-  const tfOf = new Map(); for (const t of tfs) { let bi = -1, bd = 99; F.forEach((f, k) => { const d = t.i >= f.j ? t.i - f.j - 3 : f.i >= t.j ? f.i - t.j : 0; if (d < bd && d <= 14) { bd = d; bi = k; } }); if (bi >= 0 && !tfOf.has(bi)) tfOf.set(bi, t.tf); }
-  F.forEach((f, k) => { const best = tfOf.get(k) || null; const ex = items.find((x) => x.name === f.name); if (ex) { if (!ex.tf && best) ex.tf = best; } else items.push({ name: f.name, tf: best }); });
+  const tfOf = new Map(); for (const t of tfs) { let bi = -1, bd = 99; F.forEach((f, k) => { if (TV_TARGETS.includes(f.name) || f.name === "Sweep") return; const d = t.i >= f.j ? t.i - f.j - 3 : f.i >= t.j ? f.i - t.j : 0; if (d < bd && d <= 14) { bd = d; bi = k; } }); if (bi >= 0 && !tfOf.has(bi)) tfOf.set(bi, t.tf); }
+  F.forEach((f, k) => { const best = tfOf.get(k) || null; const ex = items.find((x) => x.name === f.name); if (ex) { if (!ex.tf && best) ex.tf = best; } else items.push({ name: f.name, tf: best, ...(f.sw ? { sw: true } : {}) }); });
   let bu = 0, be = 0; for (const w of TV_DIR_WORDS.bull) if (s.includes(" " + w.trim() + (w.endsWith(" ") ? " " : ""))) bu++; for (const w of TV_DIR_WORDS.bear) if (s.includes(" " + w.trim() + (w.endsWith(" ") ? " " : ""))) be++;
   if (names.has("BISI")) bu += 0.5; if (names.has("SIBI")) be += 0.5;
   return { items, dir: bu > be ? "bull" : be > bu ? "bear" : null };
@@ -3901,10 +3917,10 @@ function tvStratCheck(conds, pdList) { return (conds || []).map((c) => ({ c, ok:
 
 /* ---------- panneau rapide quand on prend un trade (1 minute, tout se coche) ---------- */
 /* setups d'un trade backtest : PD arrays cochés + ceux écrits dans le texte (« breaker m15 ») */
-function btPdOf(t) { const r = t.rules || {}; const out = (r.pdArrays || []).map((x) => ({ pd: x.pd, tf: x.tf || "" }));
+function btPdOf(t) { const r = t.rules || {}; const out = (r.pdArrays || []).map((x) => ({ pd: String(x.pd).replace(/^OB ?[+-]$/, "OB"), tf: x.tf || "" })); /* OB+ et OB- : le sens du trade le dit déjà */
   try { tvParseTrade(t.notes || "").items.filter((x) => TV_PANEL_PD.includes(x.name) || x.name === "FVG").forEach((x) => { const pd = x.name === "FVG" ? (t.direction === "long" ? "BISI" : "SIBI") : x.name; if (!out.some((y) => y.pd === pd && (!x.tf || y.tf === x.tf))) out.push({ pd, tf: x.tf || "" }); }); } catch (e) {}
   const off = new Set(r.pdOff || []); const seen = new Set(); return out.filter((x) => { const k = x.pd + x.tf; if (seen.has(k) || off.has(x.pd + "|" + x.tf)) return false; seen.add(k); return true; }); }
-function btTgOf(t) { const r = t.rules || {}; const l = [...(r.targets || [])]; try { tvParseTrade(t.notes || "").items.forEach((x) => { if (TV_TARGETS.includes(x.name) && !l.includes(x.name)) l.push(x.name); }); } catch (e) {} return l; }
+function btTgOf(t) { const r = t.rules || {}; let l = [...(r.targets || [])]; try { tvParseTrade(t.notes || "").items.forEach((x) => { if (!TV_TARGETS.includes(x.name)) return; if (x.sw) l = l.filter((y) => y !== x.name); else if (!l.includes(x.name)) l.push(x.name); }); } catch (e) {} return l; }
 /* ---------- revue des trades backtest : tags d'erreurs, notes /10, trade idéal ---------- */
 const BT_FAM = { FVG: ["BISI", "SIBI", "FVG"] };
 const btPdMatch = (x, c) => (BT_FAM[c.pd] ? BT_FAM[c.pd].includes(x.pd) : x.pd === c.pd) && (!c.tf || x.tf === c.tf);
@@ -3951,7 +3967,7 @@ function btInsights(t) { const R0 = t.rules || {}, P = R0.post, r = Number(t.res
     if (P.maeR >= 0.3 && P.maeR < 1) out.push({ k: "retest", pi: "target", ic: "🎯", txt: `Retest à ${frP(P.adv)}, −${frN(P.maeR, 2)}R`, bad: "Meilleure entrée au retest" });
     else if (P.maeR < 0.15 && r > 0) out.push({ k: "sniper", pi: "diamond", ic: "💎", txt: "Entrée précise (−" + frN(P.maeR) + "R max)", good: "Patience (attendu le setup)" });
     if (r < 0 && P.mfeR >= 1) out.push({ k: "mfe", pi: "bolt", ic: "💡", txt: `+${frN(P.mfeR, 2)}R avant SL`, bad: "TP trop ambitieux" });
-    if (r < 0 && P.mfeR < 0.5) out.push({ k: "early", pi: "clock", ic: "⏱️", txt: `Entrée trop tôt`, bad: "Entrée trop tôt" });
+    if (r < 0 && P.mfeR < 0.5) out.push({ k: "early", pi: "clock", ic: "⏱️", txt: `Seulement ${fmtR(P.mfeR)} avant le SL`, bad: "Entrée trop tôt" });
     if (r > 0 && P.mfeR > r + 1) out.push({ k: "more", pi: "up", ic: "📈", txt: `Allé à +${frN(P.mfeR, 2)}R` }); }
   if (r < 0 && !P) out.push({ k: "loss", pi: "down", ic: "🔍", txt: "Confirmation ?" });
   if (t.exitReason === "TP" || R0.exitReason === "TP") out.push({ k: "tp", pi: "check", ic: "✅", txt: "TP atteint", good: "TP réaliste" });
@@ -4102,7 +4118,7 @@ function BtAnalysePage({ t, trades, onPatch, onClose }) {
       <div className="tnum" style={{ display: "flex", gap: "clamp(24px, 3vw, 44px)" }}>{cell("Résultat", fmtR(rr), col)}{cell("Durée", isoDur(t))}{r0after && r0after.note != null ? cell("Ta note", r0after.note + "/10") : null}</div>
     </header>
     <figure style={{ margin: 0, borderRadius: 14, overflow: "hidden", background: img ? "#fff" : C.card }}>{img ? <img src={img} alt={`Graphique du trade ${t.pair}`} style={{ width: "100%", maxHeight: "min(68vh, 680px)", objectFit: "contain", display: "block", cursor: "zoom-in" }} /> : <div style={{ height: 180, display: "grid", placeItems: "center", color: C.textMuted, fontSize: 15 }}>Pas de photo</div>}</figure>
-    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(120px, 1fr))", gap: "18px 24px", padding: "22px 0 30px" }}>{cell("Entrée", frP(t.entryPrice))}{cell("SL", frP(t.stopLoss), C.red)}{cell("TP", frP(t.takeProfit), C.teal)}{cell("Sortie", frP(t.exitPrice))}</div>
+    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(120px, 1fr))", gap: "18px 24px", padding: "22px 0 30px" }}>{[["Entrée", t.entryPrice], ["SL", t.stopLoss, C.red], ["TP", t.takeProfit, C.teal], ["Sortie", t.exitPrice]].map(([l, v, c]) => <React.Fragment key={l}>{cell(l, v == null ? "—" : frP(Number(v).toFixed((TV_SYMS[t.pair] || {}).dig ?? 5)), c)}</React.Fragment>)}</div>
     <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 460px), 1fr))", gap: "0 clamp(32px, 5vw, 72px)", alignItems: "start" }}>
       <div style={{ minWidth: 0 }}>
         <BtAfter t={t} box={box} onPatch={onPatch} />
@@ -4142,7 +4158,7 @@ function TvTradePanel({ side, items, bias, onClose, onGo, strat, zones, tr, mine
   const fvg = (n) => n === "FVG" ? (side > 0 ? "BISI" : "SIBI") : n;
   /* ce que tu écris est ajouté tout seul (tu peux l'enlever d'un clic) */
   const autoPd = auto.items.filter((x) => TV_PANEL_PD.includes(fvg(x.name)) && !TV_TARGETS.includes(x.name)).map((x, i) => ({ pd: fvg(x.name), tf: x.tf || "", a: "a" + i + x.name })).filter((x) => !f.off[x.a]);
-  const autoTg = auto.items.filter((x) => TV_TARGETS.includes(x.name)).map((x) => x.name).filter((x) => !f.tg.includes(x) && !f.off["t" + x]);
+  const autoTg = auto.items.filter((x) => TV_TARGETS.includes(x.name) && !x.sw).map((x) => x.name).filter((x) => !f.tg.includes(x) && !f.off["t" + x]);
   const pdList = [...autoPd, ...f.pd];
   const extra = auto.items.filter((x) => !TV_PANEL_PD.includes(fvg(x.name)) && !TV_TARGETS.includes(x.name));
   const sec = (t) => <div style={{ fontSize: 12, color: TV.muted, fontWeight: 600, margin: "16px 0 8px" }}>{t}</div>;
@@ -4157,7 +4173,7 @@ function TvTradePanel({ side, items, bias, onClose, onGo, strat, zones, tr, mine
   return <TvModal movable="tpanel" title={side > 0 ? "Buy" : "Sell"} onClose={onClose} onOk={() => go(false)} okLabel={tr && tr.status !== "closed" && tr.needForm ? "Entrer" : "Enregistrer"} left={<button onClick={() => go(true)} style={{ border: "none", background: "transparent", color: TV.muted, cursor: "pointer", fontFamily: TV_FONT, fontSize: 13 }}>Passer</button>}>
     <div style={{ flex: 1, padding: "6px 22px 16px", overflow: "auto", width: "100%", boxSizing: "border-box" }}>
       {tr && mine && <div style={{ marginTop: 4 }} className="tp-fk">
-        <div style={{ ...tw, borderTop: "none" }}>{tt("Ton trade", mine.txt)}</div>
+        <div style={{ ...tw, borderTop: "none" }}>{tt("Ton trade", dTxt(mine))}</div>
         {FK.map((x, i) => <div key={x.id} style={tw}>{tt(fkPal(x, i).n, dTxt(x.d), fkPal(x, i).d)}<button onClick={() => onEdit(x.id)} style={{ minHeight: 40, padding: "0 10px", border: "none", background: "none", color: TV.blue, fontFamily: TV_FONT, fontSize: 13.5, fontWeight: 600, cursor: "pointer" }}>Bouger</button><button aria-label={"Supprimer " + fkPal(x, i).n} onClick={() => onDel(x.id)} style={{ width: 40, height: 40, border: "none", background: "none", color: TV.muted, cursor: "pointer", display: "inline-flex", alignItems: "center", justifyContent: "center" }}><Trash2 size={16} /></button></div>)}
         <button onClick={onAdd} style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 7, width: "100%", minHeight: 44, marginTop: 6, border: `1px dashed ${FK_COL}`, borderRadius: 9, background: "transparent", color: FK_COL, fontFamily: TV_FONT, fontSize: 14, fontWeight: 600, cursor: "pointer" }}><Plus size={16} />Fictif</button>
       </div>}
@@ -4178,7 +4194,7 @@ function TvTradePanel({ side, items, bias, onClose, onGo, strat, zones, tr, mine
         {(auto.items.length > 0 || auto.dir) && <div style={{ display: "flex", flexWrap: "wrap", gap: 5, padding: "8px 10px", borderTop: `1px solid ${TV.hover}`, background: "#fafbfc" }}>
           <span style={{ fontSize: 11.5, color: TV.muted, fontWeight: 600, alignSelf: "center", marginRight: 2 }}>Compris</span>
           {auto.dir && <span style={{ fontSize: 12, fontWeight: 700, padding: "3px 8px", borderRadius: 5, background: auto.dir === "bull" ? "rgba(8,153,129,0.12)" : "rgba(242,54,69,0.12)", color: auto.dir === "bull" ? TV.green : TV.red }}>{auto.dir === "bull" ? "Haussier" : "Baissier"}</span>}
-          {auto.items.map((x, i) => { const tg = TV_TARGETS.includes(x.name), pd = TV_PANEL_PD.includes(fvg(x.name)); return <span key={i} style={{ fontSize: 12, fontWeight: 600, padding: "3px 8px", borderRadius: 5, background: tg ? "rgba(41,98,255,0.10)" : pd ? "rgba(19,23,34,0.07)" : "rgba(120,123,134,0.10)", color: tg ? TV.blue : TV.text }}>{tg ? "🎯 " : ""}{x.name}{x.tf ? " · " + x.tf : ""}</span>; })}
+          {auto.items.map((x, i) => { const tg = TV_TARGETS.includes(x.name) && !x.sw, pd = TV_PANEL_PD.includes(fvg(x.name)); return <span key={i} style={{ fontSize: 12, fontWeight: 600, padding: "3px 8px", borderRadius: 5, background: tg ? "rgba(41,98,255,0.10)" : pd ? "rgba(19,23,34,0.07)" : "rgba(120,123,134,0.10)", color: tg ? TV.blue : TV.text }}>{tg ? "Cible " : ""}{x.name}{x.sw ? " pris" : ""}{x.tf ? " " + x.tf : ""}</span>; })}
         </div>}
         <div style={{ display: "flex", gap: 5, padding: "7px 10px", borderTop: `1px solid ${TV.hover}`, overflowX: "auto", scrollbarWidth: "none" }}>
           {["sweep Asia low", "sweep Asia high", "MSS M15", "displacement", "CISD", "SMT", "killzone NY", "killzone London", "OTE", "retest", "news"].map((t) => <button key={t} onClick={() => up("note", (f.note.trim() ? f.note.trim() + ", " : "") + t)} style={{ flexShrink: 0, border: `1px dashed ${TV.border}`, background: "transparent", borderRadius: 14, padding: "3px 10px", fontSize: 12, color: TV.muted, cursor: "pointer", fontFamily: TV_FONT }}>+ {t}</button>)}
@@ -8378,7 +8394,7 @@ function StatBlock({ title, right, rows, logo, flag, onRow, sel, avg, foot }) {
     <div className="st-row" style={{ fontSize: 13.5, color: C.textMuted, minHeight: 30 }}><span /><span className="st-bar" /><span>Trades</span><span>Gagnés</span><span>R</span><span className="st-usd">{avg ? "R moyen" : "Montant"}</span></div>
     {rows.map((x) => { const inner = <><span style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0, textAlign: "left", fontWeight: 600 }}>{logo && <PairLogo pair={x.k} size={24} />}{flag && <SessionFlag name={x.f || x.k} size={18} />}<span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{x.k}</span></span>
         <span className="st-bar"><span style={{ position: "absolute", top: 0, bottom: 0, borderRadius: 4, background: cv(x.r), width: (Math.abs(x.r) / mx) * (neg ? 50 : 100) + "%", ...(neg ? (x.r < 0 ? { right: "50%" } : { left: "50%" }) : { left: 0 }) }} /></span>
-        <span style={{ color: C.textSecondary }}>{x.n}</span><span style={{ color: C.textSecondary }}>{Math.round(x.wr)} %</span><span style={{ fontWeight: 600, color: cv(x.r) }}>{fmtR(x.r)}</span><span className="st-usd" style={{ color: C.textSecondary }}>{avg ? fmtR(x.r / x.n) : fmtUsdSigned(x.usd)}</span></>, st = { borderTop: `1px solid ${C.border}`, background: sel === x.k ? C.purpleDim : "transparent" };
+        <span style={{ color: C.textSecondary }}>{x.n}</span><span style={{ color: C.textSecondary }}>{x.wr == null ? "—" : Math.round(x.wr) + " %"}</span><span style={{ fontWeight: 600, color: cv(x.r) }}>{fmtR(x.r)}</span><span className="st-usd" style={{ color: C.textSecondary }}>{avg ? fmtR(x.r / x.n) : fmtUsdSigned(x.usd)}</span></>, st = { borderTop: `1px solid ${C.border}`, background: sel === x.k ? C.purpleDim : "transparent" };
       return onRow ? <button key={x.k} className="st-row tnum" aria-pressed={sel === x.k} onClick={() => onRow(x.k)} style={{ ...st, cursor: "pointer" }}>{inner}</button> : <div key={x.k} className="st-row tnum" style={st}>{inner}</div>; })}
     {foot && <div style={{ borderTop: `1px solid ${C.border}`, padding: "12px 0 8px", fontSize: 13.5, color: C.textMuted }}>{foot}</div>}
   </section>;
@@ -11163,13 +11179,24 @@ async function flushSettings() {
 
 // ── File d'attente locale : un trade modifié/supprimé reste ici tant que Supabase n'a pas confirmé ──
 const PENDING_KEY = "emeieks_pending_v1";
+/* photos pas encore en ligne : rangées dans IndexedDB (place presque illimitée). localStorage = 5 Mo : avec les photos dedans, il était plein après 7 trades et les suivants étaient perdus */
+const PH_KEYS = ["screenshotBefore", "screenshotAfter", "dxyScreenshotBefore", "dxyScreenshotAfter"], PH_MEM = new Map(), PH_REF = new Map();
+let PH_DB = null; const phDB = () => (PH_DB = PH_DB || new Promise((res) => { try { const q = indexedDB.open("tjp_photos", 1); q.onupgradeneeded = () => q.result.createObjectStore("ph"); q.onsuccess = () => res(q.result); q.onerror = () => res(null); } catch (e) { res(null); } }));
+function phRef(d) { let k = PH_REF.get(d); if (k) return k; let h = 5381; const st = Math.max(1, Math.floor(d.length / 4000)); for (let i = 0; i < d.length; i += st) h = ((h * 33) ^ d.charCodeAt(i)) >>> 0; k = "idb:" + d.length.toString(36) + "-" + h.toString(36); PH_REF.set(d, k); PH_MEM.set(k, d); phDB().then((db) => { try { db.transaction("ph", "readwrite").objectStore("ph").put(d, k); } catch (e) {} }); return k; }
+const phGet = async (k) => { if (PH_MEM.has(k)) return PH_MEM.get(k); const db = await phDB(); if (!db) return null; const d = await new Promise((r) => { try { const q = db.transaction("ph").objectStore("ph").get(k); q.onsuccess = () => r(q.result || null); q.onerror = () => r(null); } catch (e) { r(null); } }); if (d) { PH_MEM.set(k, d); PH_REF.set(d, k); } return d; };
+const phJson = (x) => JSON.stringify(x, (k, v) => (typeof v === "string" && v.length > 4000 && v.startsWith("data:image") ? phRef(v) : v));
+const phHas = (t) => !!t && PH_KEYS.some((k) => typeof t[k] === "string" && t[k].startsWith("idb:"));
+async function phFill(t) { if (!phHas(t)) return t; const o = { ...t }; for (const k of PH_KEYS) if (typeof o[k] === "string" && o[k].startsWith("idb:")) o[k] = await phGet(o[k]); return o; }
+/* écriture locale sûre : si c'est plein, la copie de secours part d'abord ; si ça échoue encore, on te le dit */
+function lsPut(key, x) { const v = phJson(x); try { localStorage.setItem(key, v); return true; } catch (e) { try { localStorage.removeItem(LS_KEY + "_backup"); localStorage.setItem(key, v); return true; } catch (e2) { window.dispatchEvent(new Event("tjp-full")); return false; } } }
 /* file d'attente hors ligne gardée en mémoire : lue une fois, écrite en différé (avant : 2 × JSON de plusieurs Mo à chaque trade = gel) */
 let PEND_CACHE = null, PEND_T = null;
 function pendGet() { if (!PEND_CACHE) { try { PEND_CACHE = JSON.parse(localStorage.getItem(PENDING_KEY) || "{}"); } catch { PEND_CACHE = {}; } } return PEND_CACHE; }
-function pendFlush() { clearTimeout(PEND_T); PEND_T = null; try { localStorage.setItem(PENDING_KEY, JSON.stringify(PEND_CACHE || {})); } catch {} }
+function pendFlush() { clearTimeout(PEND_T); PEND_T = null; lsPut(PENDING_KEY, PEND_CACHE || {}); }
 function pendSet(m) { PEND_CACHE = m; if (!PEND_T) PEND_T = setTimeout(() => { if (window.requestIdleCallback) window.requestIdleCallback(pendFlush, { timeout: 3000 }); else pendFlush(); }, 1500); }
 try { window.addEventListener("pagehide", () => { if (PEND_T) pendFlush(); }); document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden" && PEND_T) pendFlush(); }); } catch (e) {}
-async function pushTrade(t) {
+async function pushTrade(t0) {
+  const t = await phFill(t0);
   const row = { ...tradeToDb(t), updated_at: t.updatedAt || Date.now() };
   await sbWrite("trades", "/trades?on_conflict=id", "POST", row, "resolution=merge-duplicates,return=minimal");
 }
@@ -11729,7 +11756,7 @@ function BacktestBot() {
                 <CartesianGrid stroke={C.border} strokeDasharray="3 3" vertical={false} />
                 <XAxis dataKey="i" hide /><YAxis tick={{ fill: C.textMuted, fontSize: 11 }} tickFormatter={(v) => v + "R"} />
                 <Tooltip contentStyle={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 10 }} formatter={(v) => [fmtR(Number(v)), "Cumul"]} />
-                <Area type="monotone" dataKey="r" stroke={A.R >= 0 ? C.teal : C.red} strokeWidth={2} fill={(A.R >= 0 ? C.teal : C.red) + "22"} />
+                <Area type="linear" dataKey="r" stroke={A.R >= 0 ? C.teal : C.red} strokeWidth={2} fill={(A.R >= 0 ? C.teal : C.red) + "22"} />
               </AreaChart>
             </ResponsiveContainer>
           </div>}
@@ -11932,12 +11959,12 @@ function BtCheckCard({ list, card }) {
 }
 function BtAltCard({ list, card }) {
   const L = (list || []).filter((t) => { const a = (t.rules || {}).alt; return a && a.v >= 5 && a.r1 != null && a.r15 != null && a.r2 != null; }); if (L.length < 1) return null; /* seulement les calculs fiables, les mêmes trades pour chaque ligne */
-  const st = (get) => { const v = L.map(get), w = v.filter((x) => x > 0), lo = v.filter((x) => x < 0); const gw = w.reduce((a, x) => a + x, 0), gl = -lo.reduce((a, x) => a + x, 0); let pk = 0, cum = 0, dd = 0; v.slice().reverse().forEach((x) => { cum += x; pk = Math.max(pk, cum); dd = Math.max(dd, pk - cum); }); return { R: v.reduce((a, x) => a + x, 0), wr: (w.length / v.length) * 100, pf: gl ? gw / gl : Infinity, dd }; };
-  const rows = [["Réel", st((t) => Number(t.resultR) || 0)], ["TP 1R", st((t) => t.rules.alt.r1)], ["TP 1,5R", st((t) => t.rules.alt.r15)], ["TP 2R", st((t) => t.rules.alt.r2)]];
+  const st = (get) => { const v = L.map(get), w = v.filter((x) => x > 0), lo = v.filter((x) => x < 0); const gw = w.reduce((a, x) => a + x, 0), gl = -lo.reduce((a, x) => a + x, 0); let pk = 0, cum = 0, dd = 0; v.slice().reverse().forEach((x) => { cum += x; pk = Math.max(pk, cum); dd = Math.max(dd, pk - cum); }); return { R: v.reduce((a, x) => a + x, 0), wr: w.length + lo.length ? (w.length / (w.length + lo.length)) * 100 : 0, pf: gl ? gw / gl : Infinity, dd }; };
+  const rows = [["Ton TP", st((t) => Number(t.resultR) || 0)], ["TP 1R", st((t) => t.rules.alt.r1)], ["TP 1,5R", st((t) => t.rules.alt.r15)], ["TP 2R", st((t) => t.rules.alt.r2)]];
   const best = rows.slice().sort((a, b) => b[1].R - a[1].R)[0][0];
   const th = { textAlign: "right", fontSize: 12, color: C.textMuted, fontWeight: 600, padding: "6px 8px" }, td = { textAlign: "right", padding: "8px", borderTop: `1px solid ${C.border}`, fontSize: 14 };
   return <div style={{ ...card, marginBottom: 12 }}>
-    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 10, flexWrap: "wrap" }}><div style={{ fontSize: 16, fontWeight: 800 }}>TP review</div><div style={{ fontSize: 12, color: C.textMuted }}>{L.length} trades · même SL</div></div>
+    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 10, flexWrap: "wrap" }}><div style={{ fontSize: 16, fontWeight: 800 }}>Autres TP</div><div style={{ fontSize: 12, color: C.textMuted }}>{L.length} trades · même SL</div></div>
     <div style={{ overflowX: "auto" }}><table className="tnum" style={{ width: "100%", borderCollapse: "collapse", marginTop: 8 }}><thead><tr><th style={{ ...th, textAlign: "left" }}>Sortie</th><th style={th}>Total</th><th style={th}>Réussite</th><th style={th}>Profit factor</th><th style={th}>Drawdown max</th></tr></thead>
       <tbody>{rows.map(([l, x]) => <tr key={l} style={{ background: l === best ? C.purpleDim : "transparent" }}><td style={{ ...td, textAlign: "left", fontWeight: 700 }}>{l}{l === best && <span style={{ marginLeft: 8, fontSize: 11, color: C.purpleBright }}>le meilleur</span>}</td><td style={{ ...td, fontWeight: 800, color: x.R >= 0 ? C.teal : C.red }}>{fmtR(x.R)}</td><td style={td}>{Math.round(x.wr)} %</td><td style={td}>{x.pf === Infinity ? "∞" : frN(x.pf)}</td><td style={{ ...td, color: C.red }}>{x.dd ? "−" + frN(x.dd, 2) + "R" : "0R"}</td></tr>)}</tbody></table></div>
   </div>;
@@ -12052,8 +12079,8 @@ function ictRecap(P, rows, end, o = {}) {
 function RecapBody({ q, dark }) {
   const T = dark ? { text: "#F2F4FA", mut: "#A5B0CC", bd: "#2A3654", ok: "#62DCBB", hot: "#F3CF72" } : { text: C.text, mut: C.textMuted, bd: C.border, ok: C.teal, hot: C.amber };
   return <div style={{ color: T.text }}>
-    <div style={{ fontSize: 13.5, color: T.mut, marginBottom: 6 }}>{q.todo.length ? (q.lost ? "À faire" : "À améliorer") : q.lost ? "Perte normale" : "Bien joué"}</div>
-    {q.todo.length ? q.todo.map((x, i) => <div key={x.k} style={{ padding: "9px 0", borderTop: i ? `1px solid ${T.bd}` : "none" }}><div style={{ fontSize: 16, fontWeight: 650, letterSpacing: -0.2, color: i === 0 ? T.hot : T.text }}>{x.k}</div><div className="tnum" style={{ fontSize: 13.5, color: T.mut, marginTop: 2 }}>{x.d}</div></div>) : <div style={{ fontSize: 16, fontWeight: 650, padding: "4px 0 8px" }}>Parfait</div>}
+    <div style={{ fontSize: 13.5, color: T.mut, marginBottom: 6 }}>{q.todo.length ? (q.lost ? "À faire" : "À améliorer") : q.lost ? "Bilan" : "Bien joué"}</div>
+    {q.todo.length ? q.todo.map((x, i) => <div key={x.k} style={{ padding: "9px 0", borderTop: i ? `1px solid ${T.bd}` : "none" }}><div style={{ fontSize: 16, fontWeight: 650, letterSpacing: -0.2, color: i === 0 ? T.hot : T.text }}>{x.k}</div><div className="tnum" style={{ fontSize: 13.5, color: T.mut, marginTop: 2 }}>{x.d}</div></div>) : <div style={{ fontSize: 16, fontWeight: 650, padding: "4px 0 8px" }}>Rien à changer</div>}
     {q.ok.length > 0 && <div style={{ display: "flex", flexWrap: "wrap", gap: "5px 14px", borderTop: `1px solid ${T.bd}`, marginTop: 4, paddingTop: 10 }}>{q.ok.map((x) => <span key={x} style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13.5, color: T.ok }}><Check size={13} strokeWidth={2.6} />{x}</span>)}</div>}
   </div>;
 }
@@ -12130,19 +12157,22 @@ const fkRes = (x) => (!x || x.st === "open" ? "En cours" : x.st === "wait" ? "En
 /* ============================================================================
    TES PHRASES, comprises et classées : « j'aurais dû mettre le SL au-dessus du London high au lieu du haut de la bougie » -> SL, derrière London High
    ============================================================================ */
-const NOTE_CAT = [["SL", /\b(sl|stop|stops|stoploss)\b/], ["TP", /\b(tp|tps|take profit|target|objectif|cible|viser|vise|visais)\b/], ["Psychologie", /\b(peur|fomo|revenge|veng\w*|stress\w*|hesit\w*|impuls\w*|disciplin\w*|emotion\w*|avid\w*|frustr\w*|ennui|colere|confiance|mon plan|le plan|tilt)\b/], ["Gestion", /\b(be|break ?even|partiel\w*|sorti|sortir|sortie|coupe|couper|laisse\w* courir|gestion|gere|gerer)\b/], ["Attendre", /\b(attend\w*|patien\w*|confirmation\w*|clotur\w*|trop tot|trop vite|precipit\w*)\b/], ["Entrée", /\b(entree|entrer|entre dans|rentre\w*|entry|retest|trop tard)\b/], ["Tendance", /\b(tendance|contre-tendance|biais|trend)\b/], ["Horaire", /\b(news|annonce\w*|killzone\w*|horaire|heure\w*|vendredi|nfp|cpi|fomc)\b/]];
+const NOTE_CAT = [["SL", /\b(sl|stop|stops|stoploss)\b/], ["TP", /\b(tp|tps|take profit|target|objectif|cible|viser|vise|visais)\b/], ["Psychologie", /\b(peur|fomo|revenge|veng\w*|stress\w*|hesit\w*|impuls\w*|disciplin\w*|emotion\w*|avid\w*|frustr\w*|ennui|colere|confiance|mon plan|le plan|tilt)\b/], ["Gestion", /\b(be|break ?even|partiel\w*|sortie?s?|sortir|coupe[re]?|ferme trop|laisse\w* courir|gestion|gere|gerer)\b/], ["Attendre", /\b(attend\w*|patien\w*|confirmation\w*|clotur\w*|trop tot|trop vite|precipit\w*)\b/], ["Entrée", /\b(entree|entrer|entre dans|rentre\w*|entry|retest|trop tard)\b/], ["Tendance", /\b(tendance|contre-tendance|biais|trend)\b/], ["Horaire", /\b(news|annonce\w*|killzone\w*|horaire|heure\w*|vendredi|nfp|cpi|fomc)\b/]];
 const NOTE_LV = ["London High", "London Low", "Asia High", "Asia Low", "NY High", "NY Low", "PDH", "PDL", "PWH", "PWL", "EQH", "EQL", "BSL", "SSL", "IFVG", "BISI", "SIBI", "FVG", "Breaker", "OB", "MSS", "BOS", "CISD", "OTE", "Old High", "Old Low", "Range High", "Range Low"];
 function noteLv(s) { const n = tvNorm(s); if (/\bbougie\b/.test(n)) return /ifvg|inver/.test(n) ? "bougie IFVG" : /mss/.test(n) ? "bougie du MSS" : "bougie"; const it = tvParseTrade(s).items.filter((x) => NOTE_LV.includes(x.name)); it.sort((a, b) => (NOTE_LV.indexOf(a.name) < 14 ? 0 : 1) - (NOTE_LV.indexOf(b.name) < 14 ? 0 : 1)); if (it[0]) return it[0].name + (it[0].tf ? " " + it[0].tf : "");
   const sw = /\bswing (high|low)\b/.exec(n) || (/\b(dernier|ancien) (haut|sommet)\b/.test(n) ? [0, "high"] : /\b(dernier|ancien) (bas|creux)\b/.test(n) ? [0, "low"] : null); return sw ? "swing " + sw[1] : null; }
+const noteCatOf = (p) => { const n = tvNorm(p).replace(/-/g, " "); return (NOTE_CAT.find(([, r]) => r.test(n)) || [null])[0]; };
+/* « FOMO, contre la tendance » = 2 idées ; « SL trop serré, le mettre sous le London low » = 1 seule */
+function noteCut(S) { const out = []; let cat = null; S.split(/,|\bcontre (?=(?:la |le )?(?:tendance|biais))/i).forEach((x, i) => { const sep = i && !new RegExp(",\\s*$").test(S.slice(0, S.indexOf(x))) ? "contre " : "", y = sep + x, c = noteCatOf(y); if (out.length && (!c || c === cat || !cat)) out[out.length - 1] += ", " + y.trim(); else out.push(y); if (c) cat = c; }); return out; }
 function noteRead(text) {
-  const out = []; String(text || "").split(/\n|[;!?]|\.(?=\s|$)|\bmais\b/i).map((x) => x.trim()).filter((x) => x.length > 2).forEach((p) => { const n = tvNorm(p).replace(/-/g, " "), has = (r) => r.test(n), cat = (NOTE_CAT.find(([, r]) => r.test(n)) || [null])[0];
+  const out = []; String(text || "").split(/\n|[;!?]|\.(?=\s|$)|\bmais\b/i).flatMap(noteCut).reduce((a, x) => { if (a.length && !noteCatOf(x) && /^ ?(plutot|il fallait|fallait|j'aurais du|je devais|le mettre|le placer|derriere|sous|au dessus)/.test(tvNorm(x).replace(/-/g, " ").trim()) && /SL|TP|Entrée/.test(noteCatOf(a[a.length - 1]) || "")) a[a.length - 1] += ", " + x; else a.push(x); return a; }, []).map((x) => x.replace(/\b(?:note\s*:?\s*)?\d{1,2}(?:[.,]\d)?\s*(?:\/|sur)\s*10\b/i, "").trim()).filter((x) => x.length > 2).forEach((p) => { const n = tvNorm(p).replace(/-/g, " "), has = (r) => r.test(n), cat = (NOTE_CAT.find(([, r]) => r.test(n)) || [null])[0];
     const cut = p.split(/au lieu (?:de la|de l'|de|des|du|d')|plut[oôó]t que/i), to = noteLv(cut[0]), from = cut[1] ? noteLv(cut[1]) : null, good = has(/\b(bien|bon|bonne|parfait\w*|nickel|top|propre|respect\w*)\b/) && !has(/\bpas (tres |assez |trop )?(bien|bon|bonne|respect\w*)\b/), nul = has(/\b(nul|nulle|mauvais\w*|mal|horrible|pas bien|pas bon)\b/); let k, d = from ? "au lieu de " + (from.startsWith("bougie") ? "la " : "") + from : "";
     if (cat === "SL") k = to ? "SL derrière " + to : has(/trop (serre|court|pres|petit)|plus (large|loin|grand)/) ? "SL trop serré" : has(/trop (large|loin|grand)|plus (serre|petit|court)/) ? "SL trop large" : nul ? "SL mal placé" : good ? "SL bien placé" : "SL";
     else if (cat === "TP") k = has(/trop (loin|ambitieux|grand|haut)|moins loin|plus (pres|court)/) ? "TP trop loin" : has(/trop (court|pres|tot|petit)|plus loin|plus grand/) ? "TP trop court" : to ? "TP sur " + to : nul ? "TP mal placé" : good ? "TP bien placé" : "TP";
     else if (cat === "Attendre") { const o = /\b(\d) ?(?:e|er|eme|ieme|nd|nde)\b/.exec(n) || (has(/\bpremiere?\b/) ? [0, 1] : has(/\bdeuxieme|second\b/) ? [0, 2] : has(/\btroisieme\b/) ? [0, 3] : null), cl = has(/\bclotur\w*/), dn = has(/en dessous|sous/), up = has(/au dessus/), lv = to ? (o ? "le " + o[1] + (o[1] == 1 ? "er " : "e ") : "") + to : ""; k = cl ? "Attendre la clôture" : to ? "Attendre " + to : has(/trop (tot|vite)|precipit/) ? "Entré trop tôt" : has(/confirmation/) ? "Attendre la confirmation" : "Patience"; if (cl && lv) d = (dn ? "sous " : up ? "au-dessus de " : "de ") + lv; }
     else if (cat === "Entrée") k = has(/trop tard/) ? "Entré trop tard" : to ? "Entrée sur " + to : has(/retest/) ? "Entrée au retest" : nul ? "Mauvaise entrée" : good ? "Bonne entrée" : "Entrée";
-    else if (cat === "Psychologie") k = has(/fomo/) ? "FOMO" : has(/revenge|veng/) ? "Revenge" : has(/peur/) ? "Peur" : has(/hesit/) ? "Hésitation" : has(/plan|disciplin/) ? "Plan et discipline" : "Émotions";
-    else if (cat === "Gestion") k = has(/\bbe\b|break ?even/) ? "BE" : has(/partiel/) ? "Partiel" : has(/courir/) ? "Laisser courir" : "Sortie";
+    else if (cat === "Psychologie") k = has(/fomo|peur de (rater|louper|manquer)/) ? "FOMO" : has(/revenge|veng/) ? "Revenge" : has(/peur/) ? "Peur" : has(/hesit/) ? "Hésitation" : has(/plan|disciplin/) ? "Plan et discipline" : "Émotions";
+    else if (cat === "Gestion") k = has(/\bbe\b|break ?even/) ? "BE" : has(/partiel/) ? "Partiel" : has(/courir/) ? "Laisser courir" : has(/trop (tot|vite)/) ? "Sorti trop tôt" : has(/trop tard/) ? "Sorti trop tard" : "Sortie";
     else if (cat === "Tendance") k = has(/contre/) ? "Contre la tendance" : "Tendance"; else if (cat === "Horaire") k = has(/news|annonce|nfp|cpi|fomc/) ? "Annonces" : "Horaire"; else if (to) k = to; else k = p.length > 34 ? p.slice(0, 32).trim() + "…" : p;
     out.push({ c: cat || (to ? "Niveau" : "Autre"), k, d, t: p }); });
   return out;
@@ -12167,7 +12197,7 @@ function afterRead(txt, seen, opts) {
       if ((no || yes) && !fk && !/\b(sl|stop|tp|bougie|attend\w*|aurai\w*|clotur\w*|plan)\b/.test(n) && (both || /\b(h4|4h|m15|15m|mss|ifvg|bb|breaker)\b/.test(n))) { if (both || /\b(h4|4h)\b/.test(n)) o.h4 = yes; if (both || /\b(m15|15m|mss|ifvg|bb|breaker)\b/.test(n)) o.m15 = yes; const l = /\b(mss|ifvg|bb|breaker)\b/.exec(n); if (l) o.lv = l[1] === "breaker" ? "BB" : l[1].toUpperCase(); return; }
       if (cur) { c = c.replace(/(?:^|\s)(?:le |c'est |c'était )?(?:trade )?fictif (?:n° ?)?\d+/i, " "); if (fk) W.forEach((w) => { c = c.replace(new RegExp("(?:^|\\s)(?:l'|le |la )?(?:trade )?(?:fictif )?" + w + "(?=\\s|:|$)\\s*:?", "i"), " "); }); c = c.replace(/(?:^|\s)(?:mon trade|le réel|le reel|le vrai|trade réel)(?=\s|$)/i, " ").replace(/(?:^|\s)(?:(?:est|était|etait|aurait été|aurait ete)\s+)?(?:le |bien )?(?:meilleur|mieux)(?: trade)?(?=\s|$)/i, " ").trim(); if (/^ ((le|la|un|trade|c'est|c'etait|pour|et|est|etait|fictif|ma|:) )*$/.test(tvNorm(c).replace(/^\s+/, " "))) c = ""; }
       if (fk) { if (c.length > 2) { if (/\baurai\w*/.test(tvNorm(c))) rest.push(C0); else fx(cur).t.push(c); } return; } if (c.length > 1 && !/^ (trade |c'est |mais )*(perdu|perdant|gagne|gagnant|be|sl touche|tp touche) $/.test(tvNorm(c))) rest.push(c); });
-    if (!rest.length) return; if (px) { (px[1] ? B : G).push(rest.join(", ")); return; } const isBad = (q) => /\b(attendre|eviter|mettre|laisser|entrer|respecter|aurai\w*|aurait|fallait|fallu|trop|nul|nulle|mauvais\w*|mal|erreur\w*|oubli\w*|peur|fomo|revenge|hesit\w*|rate\w*|manqu\w*|jamais|pas)\b/.test(tvNorm(q)); /* les morceaux d'une même idée restent ensemble (« 3 FVG de suite, j'aurais dû attendre… ») */
+    if (!rest.length) return; if (px) { (px[1] ? B : G).push(rest.join(", ")); return; } const isBad = (q) => /\b(attendre|eviter|mettre|laisser|entrer|respecter|contre|avant la cloture|plutot|plus loin|sans attendre|sans confirmation|aurai\w*|aurait|fallait|fallu|trop|nul|nulle|mauvais\w*|mal|erreur\w*|oubli\w*|peur|fomo|revenge|hesit\w*|rate\w*|manqu\w*|jamais|pas)\b/.test(tvNorm(q)); /* les morceaux d'une même idée restent ensemble (« 3 FVG de suite, j'aurais dû attendre… ») */
     if (rest.length > 1 && rest.some((q) => /\baurai/.test(tvNorm(q)))) B.push(rest.join(", ")); else rest.forEach((q) => (isBad(q) ? B : G).push(q)); });
   o.good = G.join(". "); o.bad = B.join(". ");
   Object.values(o.fx).forEach((q) => { q.txt = q.t.join(". "); q.parts = {}; q.t.forEach((x) => noteRead(x).forEach((y) => { const k = { SL: "sl", TP: "tp", "Entrée": "e" }[y.c], n = tvNorm(x); if (k) q.parts[k] = /\b(nul|nulle|mauvais\w*|mal|trop|pas)\b/.test(n) ? 0 : /\b(bien|bon|bonne|parfait\w*|nickel|top)\b/.test(n) ? 1 : null; })); delete q.t; });
@@ -12187,7 +12217,7 @@ function afterText(a, opts) {
 function AfterForm({ a, set, opts, seen, T }) {
   const txt = afterText(a, opts), q = afterRead(txt, seen, opts), held = (v) => (v ? "tenu" : "cassé"), bx = opts.find((x) => x.k === q.best), said = (k) => q[k] != null && seen && seen[k] != null && afterRead(txt, null, opts)[k] == null, lite = T.on === "#FFFFFF", col = (x) => (x.p ? (lite ? x.p.d : x.p.l) : T.text), w1 = opts[1] ? opts[1].n : "", put = (t) => set(afterRead(t, seen, opts));
   const list = (t) => noteRead(t).map((x) => x.k + (x.d ? ", " + x.d : "")).join(". "), pt = (P) => Object.entries(P || {}).filter(([, v]) => v != null).map(([k, v]) => ({ e: "entrée", sl: "SL", tp: "TP" })[k] + (v ? " bien" : " nul")).join(", ");
-  const R = [["H4", q.h4 == null ? null : held(q.h4), "écris « H4 tenu »", q.h4 ? T.ok : T.bad, said("h4")], ["M15", q.m15 == null ? null : (q.lv ? q.lv + " " : "") + held(q.m15), "écris « IFVG cassé »", q.m15 ? T.ok : T.bad, said("m15")], ["Bien", list(q.good) || null, "", T.text], ["À améliorer", list(q.bad) || null, "", T.text], ...(opts.length > 1 ? [["Meilleur", bx ? bx.n : null, `écris « ${fkWord(opts[1])} meilleur »`, bx ? col(bx) : T.text], ...opts.slice(1).filter((x) => q.fx[x.k] && (q.fx[x.k].txt || "").length).map((x) => [x.p.w[0].toUpperCase() + x.p.w.slice(1), pt(q.fx[x.k].parts) || q.fx[x.k].txt, "", T.text, false, col(x)])] : [])];
+  const R = [["H4", q.h4 == null ? null : held(q.h4), "écris « H4 tenu »", q.h4 ? T.ok : T.bad, said("h4")], ["M15", q.m15 == null ? null : (q.lv ? q.lv + " " : "") + held(q.m15), "écris « IFVG cassé »", q.m15 ? T.ok : T.bad, said("m15")], ["Bien", list(q.good) || null, "", T.text], ["À améliorer", list(q.bad) || null, "", T.text], ...(opts.length > 1 ? [["Meilleur", bx ? bx.n : null, `écris « ${fkWord(opts[1])} meilleur »`, bx ? col(bx) : T.text], ...opts.slice(1).filter((x) => q.fx[x.k] && (q.fx[x.k].txt || "").length).map((x) => [x.p.w[0].toUpperCase() + x.p.w.slice(1), list(q.fx[x.k].txt) || pt(q.fx[x.k].parts), "", T.text, false, col(x)])] : [])];
   const nb = (x) => { const v = x.k === "real" ? q.note : (q.fx[x.k] || {}).note; return <label className="tnum" style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 14, color: T.mut, flexShrink: 0 }}><input className="af-n" aria-label={"Note sur 10, " + x.n} inputMode="numeric" maxLength={2} placeholder="–" value={v ?? ""} onChange={(e) => { const d = e.target.value.replace(/\D/g, ""); put(afterNote(txt, x.k, d === "" ? null : Math.min(10, +d), opts)); }} style={{ "--ai": T.in, "--at": T.text, "--am": T.mut, width: 40, height: 38, padding: 0, textAlign: "center", fontFamily: "inherit", fontSize: 16, fontWeight: 600 }} />/10</label>; };
   return <div className="af" style={{ color: T.text, padding: "12px 0" }}>
     <textarea value={txt} onChange={(e) => put(e.target.value)} rows={3} aria-label="Récap" placeholder={"H4 tenu, IFVG cassé, SL serré…" + (w1 ? `` : "")} className="af-ta" style={{ "--ai": T.in, "--at": T.text, "--am": T.mut, width: "100%", boxSizing: "border-box", padding: "12px 14px", fontFamily: "inherit", fontSize: 16, lineHeight: 1.5, resize: "vertical", outline: "none", minHeight: 92 }} />
@@ -12210,7 +12240,7 @@ function FkBar({ R, n, narrow, desc, picks, onOk, onDel }) {
     {M && <div className="open-in" key={open} style={{ maxHeight: 264, overflowY: "auto", marginBottom: 8 }}>{!M.length && <div style={{ padding: 12, fontSize: 14, color: "#A5B0CC" }}>Aucun niveau</div>}{M.map((x) => <button key={x.n} onClick={x.go} style={{ display: "flex", width: "100%", alignItems: "center", gap: 10, minHeight: 42, padding: "0 12px", border: "none", borderRadius: 9, background: x.on ? "#26324F" : "none", color: "#F2F4FA", fontFamily: FONT.base, fontSize: 14.5, fontWeight: 600, textAlign: "left", cursor: "pointer" }}><span style={{ flex: 1 }}>{x.n}</span><span className="tnum" style={{ color: "#A5B0CC", fontWeight: 400 }}>{x.v}</span></button>)}</div>}
     <div style={{ display: "flex", flexWrap: narrow ? "wrap" : "nowrap", alignItems: "center", gap: 8 }}>
       {!narrow && <b style={{ fontSize: 14.5, fontWeight: 650, color: f.lt, padding: "0 8px 0 6px", whiteSpace: "nowrap" }}>{f.nm}</b>}
-      <div style={{ display: "flex", gap: 8, flex: narrow ? "1 1 100%" : 1, minWidth: 0 }}>{field("sl", "Stop", pips(f.sl) + " pips", d.sl ? "derrière " + d.sl : d.front ? "juste avant " + d.front : "aucun niveau", "#F5849B")}{field("tp", "Objectif", fkR(d.rr), d.tp ? "sur " + d.tp : "aucun niveau", "#62DCBB")}</div>
+      <div style={{ display: "flex", gap: 8, flex: narrow ? "1 1 100%" : 1, minWidth: 0 }}>{field("sl", "Stop", pips(f.sl) + " pips", d.sl ? d.sl : d.front ? "avant " + d.front : "aucun niveau", "#F5849B")}{field("tp", "Objectif", fkR(d.rr), d.tp ? "sur " + d.tp : "aucun niveau", "#62DCBB")}</div>
       {narrow && <b style={{ fontSize: 14.5, fontWeight: 650, color: f.lt, flex: 1, paddingLeft: 6 }}>{f.nm}</b>}
       <button onClick={onDel} title="Supprimer" aria-label="Supprimer" style={{ width: 42, height: 46, border: "none", background: "none", color: "#A5B0CC", cursor: "pointer", display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}><Trash2 size={18} /></button><button onClick={onOk} style={{ minHeight: 46, padding: "0 22px", border: "none", borderRadius: 11, background: "#8FB0FF", color: "#0C1424", fontFamily: FONT.base, fontSize: 15, fontWeight: 700, cursor: "pointer", flexShrink: 0 }}>Garder</button></div>
   </div>;
@@ -12224,7 +12254,7 @@ function fkLiveInk(U, L, items, X, Y, now, W, tags, dim) {
     const hit = done ? (x.why === "TP" ? f.tp : x.why === "BE" ? f.e : f.sl) : null, yh = hit == null ? null : Y(hit); if (yh != null) { U.lineWidth = 4; U.beginPath(); U.moveTo(x1, yh); U.lineTo(x2, yh); U.stroke(); U.fillStyle = "#fff"; U.lineWidth = 2; U.beginPath(); U.arc(xe, yh, 5, 0, 7); U.fill(); U.stroke(); }
     if (!dim && !done && !dead) { U.setLineDash([2, 3]); for (const v of [yt, ys]) { U.beginPath(); U.moveTo(x2, Math.round(v) + 0.5); U.lineTo(W, Math.round(v) + 0.5); U.stroke(); } tags.push([f.tp, p.d], [f.e, p.d], [f.sl, p.d]); } else if (!dim && hit != null) tags.push([hit, p.d]); U.restore();
     if (dim) continue; L.save(); L.font = "600 12px " + TV_FONT; L.textBaseline = "middle"; const N = p.w[0].toUpperCase() + p.w.slice(1), tag = (y, t) => { const w = L.measureText(t).width + 14; let a = Math.max(2, Math.min(W - w - 2, x1 + 8)); for (let g = 0; g < 8; g++) { const o = used.find((u) => Math.abs(u.y - y) < 21 && a < u.b && a + w > u.a); if (!o) break; if (o.b + 4 + w < W) a = o.b + 4; else { a = Math.max(2, x1 + 8); y += y < ye ? -22 : 22; } } used.push({ y, a, b: a + w }); L.fillStyle = p.d; L.beginPath(); if (L.roundRect) L.roundRect(a, y - 10, w, 20, 5); else L.rect(a, y - 10, w, 20); L.fill(); L.fillStyle = "#fff"; L.fillText(t, a + 7, y + 0.5); };
-    const out = (v) => v + (v < ye || (v === ye && S < 0) ? -14 : 14); if (done) tag(out(yh), `${N}, ${x.why === "TP" ? "TP touché +" + fkR(x.r) : x.why === "BE" ? "sorti au BE" : "SL touché -1R"}`); else if (dead) tag(out(yt), N + ", entrée jamais touchée"); else { tag(out(yt), `${N}, TP ${fkR(k)}${x.st === "wait" ? ", en attente" : ""}`); tag(out(ys), N + ", SL"); } L.restore(); }
+    const out = (v) => v + (v < ye || (v === ye && S < 0) ? -14 : 14); if (done) tag(out(yh), `${N}, ${x.why === "TP" ? "TP touché +" + fkR(x.r) : x.why === "BE" ? "sorti au BE" : "SL touché −1R"}`); else if (dead) tag(out(yt), N + ", entrée jamais touchée"); else { const same = (a, b) => Math.abs(a - b) < TV_PIP * 0.5, on = tr.status === "open"; if (!on || !same(f.tp, tr.tp)) tag(out(yt), `${N}, TP ${fkR(k)}${x.st === "wait" ? ", en attente" : ""}`); if (!on || !same(f.sl, tr.sl0 ?? tr.sl)) tag(out(ys), N + ", SL"); } L.restore(); }
 }
 /* repères du trade fictif sur le graphique : son stop, son objectif, et ton vrai trade en simples lignes */
 function fkInk(g, tr, x1, x2, ye, ys, yt, W, F) {
@@ -12322,14 +12352,15 @@ function BtVerify({ list }) {
 }
 /* stats : derrière quoi tes SL marchent, tes niveaux, tes phrases */
 const lvGroup = (n) => (!n ? "Aucun niveau" : n.replace(/ d'avant$/, "").replace(/^swing (high|low) /, "Swing ").replace(/^bougie qui casse.*/, "Bougie IFVG").replace(/^(haut|bas) du jour$/, "Haut / bas jour").replace(/^(Asia|London|NY) (High|Low)$/, "$1 High / Low").replace(/^(BISI|SIBI) /, "FVG ").replace(/^PD[HL]$/, "PDH ou PDL").replace(/^PW[HL]$/, "PWH ou PWL").replace(/^ta (zone|ligne)$/, "Tes dessins"));
-function LvStats({ list }) {
+function LvStats({ list, part }) {
   const [D, setD] = useState(null), key = list.map((t) => t.id + t.stopLoss + t.resultR + ((t.rules || {}).fakes || []).length).join("|"), [src, setSrc] = useState("all");
   useEffect(() => { let on = true; setD(null); (async () => { const o = []; for (const t of list) { const R0 = t.rules || {}; (R0.fakes || []).forEach((f) => { if (f.res && f.res.st === "done") o.push({ k: lvGroup(f.d.sl), r: f.res.r, fk: true }); }); let d = R0.hand ? null : R0.plan; if (!d) { const s = labSym(t), rows = s && (await tvSimRows(s)); if (!on) return; const Y = TV_SYMS[s], P = rows && labPrep(t, rows, Y); if (!P || P.last < 300) continue; d = lvDesc(lvKnown(rows, P.last, { pip: Y.pip, draws: R0.draws }), P.S, P.e, P.sl, P.tp || P.e + P.S * Math.abs(P.e - P.sl), Y.pip, P.sp); } o.push({ k: lvGroup(d.sl), r: Number(t.resultR) || 0 }); } if (on) setD(o); })().catch(() => on && setD([])); return () => { on = false; }; }, [key]);
-  const grp = (L) => { const m = {}; L.forEach((x) => { const o = (m[x.k] = m[x.k] || { k: x.k, n: 0, w: 0, r: 0 }); o.n++; o.r += x.r; if (x.r > 0.1) o.w++; }); return Object.values(m).map((o) => ({ ...o, wr: (o.w / o.n) * 100 })); };
+  const grp = (L) => { const m = {}; L.forEach((x) => { const o = (m[x.k] = m[x.k] || { k: x.k, n: 0, w: 0, l: 0, r: 0 }); o.n++; o.r += x.r; if (x.r > 0) o.w++; else if (x.r < 0) o.l++; }); return Object.values(m).map((o) => ({ ...o, wr: o.w + o.l ? (o.w / (o.w + o.l)) * 100 : null })); };
   const U = (D || []).filter((x) => src === "all" || !!x.fk === (src === "fk")), nf = (D || []).filter((x) => x.fk).length;
   const hold = grp(list.map((t) => ({ a: (t.rules || {}).after, r: Number(t.resultR) || 0 })).filter((x) => x.a && x.a.h4 != null && x.a.m15 != null).map((x) => ({ k: x.a.h4 && x.a.m15 ? "Les deux tenus" : x.a.h4 ? "H4 seul tenu" : x.a.m15 ? "M15 seul tenu" : "Les deux cassés", r: x.r })));
   const words = {}; list.forEach((t) => { const a = (t.rules || {}).after; if (a) noteRead(a.bad).forEach((x) => { const c = (words[x.c] = words[x.c] || { c: x.c, n: 0, m: {} }); c.n++; c.m[x.k] = (c.m[x.k] || 0) + 1; }); }); const W = Object.values(words).sort((a, b) => b.n - a.n), mx = W.length ? W[0].n : 1;
-  return <><StatBlock title="SL derrière" right={nf > 0 ? <div style={{ background: C.bg, borderRadius: 12 }}><HeroSeg label="Source" v={src} set={setSrc} opts={[["all", "Tout"], ["me", "Réels"], ["fk", "Fictifs"]]} /></div> : null} rows={grp(U).sort((a, b) => b.n - a.n)} avg foot={!D ? "Calcul en cours…" : `${D.length - nf} réels${nf ? ` et ${nf} fictifs` : ""}`} />
+  if (part !== "err") return <StatBlock title="SL derrière" right={nf > 0 ? <div style={{ background: C.bg, borderRadius: 12 }}><HeroSeg label="Source" v={src} set={setSrc} opts={[["all", "Tout"], ["me", "Réels"], ["fk", "Fictifs"]]} /></div> : null} rows={grp(U).sort((a, b) => b.n - a.n)} avg foot={!D ? "Calcul en cours…" : `${D.length - nf} réels${nf ? ` et ${nf} fictifs` : ""}`} />;
+  return <>
     {hold.length > 0 && <StatBlock title="Tes niveaux" rows={hold.sort((a, b) => b.n - a.n)} avg />}
     {W.length > 0 && <section className="st-block" style={{ background: C.card, borderRadius: 14, marginBottom: 14, padding: "20px 24px 12px" }}><h2 style={{ margin: "0 0 12px", fontSize: 19, fontWeight: 600, letterSpacing: -0.3 }}>À améliorer</h2>{W.map((x) => <div key={x.c} style={{ borderTop: `1px solid ${C.border}`, padding: "12px 0" }}><div className="tnum" style={{ display: "flex", alignItems: "center", gap: 14, fontSize: 15.5, fontWeight: 600 }}><span style={{ width: 104 }}>{x.c}</span><span style={{ flex: 1, height: 8 }}><span style={{ display: "block", height: 8, borderRadius: 4, background: C.amber, width: (x.n / mx) * 100 + "%" }} /></span><span>{x.n}</span></div><div style={{ fontSize: 14, color: C.textSecondary, marginTop: 5 }}>{Object.entries(x.m).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([k, n]) => k + (n > 1 ? " (" + n + ")" : "")).join(", ")}</div></div>)}</section>}</>;
 }
@@ -12532,8 +12563,8 @@ function BacktestView({ trades, onSave, onDelete, showToast, pairs, appSettings 
     <div onClick={onClick} style={{ display: "grid", gridTemplateColumns: "1fr 44px 52px 70px", gap: 8, alignItems: "center", padding: "10px 0", borderTop: `1px solid ${C.border}`, cursor: onClick ? "pointer" : "default", opacity: r.n < 5 ? 0.45 : 1 }}>
       <span style={{ fontSize: 14, fontWeight: 700 }}>{k}</span>
       <span className="tnum" style={{ fontSize: 13, color: C.textMuted, textAlign: "center" }}>{r.n}</span>
-      <span className="tnum" style={{ fontSize: 13, fontWeight: 700, textAlign: "center", color: r.wr >= 50 ? C.teal : C.red }}>{r.n ? Math.round(r.wr) + "%" : "—"}</span>
-      <span className="tnum" style={{ fontSize: 14, fontWeight: 800, textAlign: "right", color: r.R >= 0 ? C.teal : C.red }}>{r.n ? fmtR(r.R) : "—"}</span>
+      <span className="tnum" style={{ fontSize: 13, fontWeight: 700, textAlign: "center", color: !(r.w + r.l) ? C.textMuted : r.wr >= 50 ? C.teal : C.red }}>{r.w + r.l ? Math.round(r.wr) + " %" : "—"}</span>
+      <span className="tnum" style={{ fontSize: 14, fontWeight: 800, textAlign: "right", color: Math.abs(r.R) < 0.005 ? C.textMuted : r.R > 0 ? C.teal : C.red }}>{r.n ? fmtR(r.R) : "—"}</span>
     </div>);
   const Head = () => <div style={{ display: "grid", gridTemplateColumns: "1fr 44px 52px 70px", gap: 8, fontSize: 11.5, color: C.textMuted, fontWeight: 600 }}><span /><span style={{ textAlign: "center" }}>N</span><span style={{ textAlign: "center" }}>WR</span><span style={{ textAlign: "right" }}>Total</span></div>;
 
@@ -12546,8 +12577,9 @@ function BacktestView({ trades, onSave, onDelete, showToast, pairs, appSettings 
   const sel = { height: 38, padding: "0 30px 0 12px", borderRadius: 10, border: `1px solid ${C.border}`, background: C.card, color: C.text, fontSize: 13.5, fontWeight: 600, fontFamily: "inherit", cursor: "pointer" };
   const tile = (l, v, col, sub) => <div key={l} style={{ minWidth: 0 }}><div style={{ fontSize: 13.5, color: C.textMuted }}>{l}</div><div className="tnum" style={{ fontSize: 26, fontWeight: 600, letterSpacing: -0.7, marginTop: 6, color: col || C.text, whiteSpace: "nowrap" }}>{v}</div><div className="tnum" style={{ fontSize: 13, color: C.textMuted, marginTop: 3, minHeight: 17 }}>{sub}</div></div>;
   const yrs = BT_YEARS.filter((y) => bt.some((t) => String(t.entryTime).slice(0, 4) === String(y)));
-  const groups = (L, solo) => filtered.length > 0 && <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: 12 }}>{L.map(([title, fn]) => {
-          const rows = groupRows(fn); if (rows.length < (solo ? 1 : 2)) return null; const big = !!moreG[title];
+  const nyD = (t) => { const x = new Date(t.entryTime).getTime() / 1000; return new Date((x + tvNyOff(x)) * 1000); }, MO = ["Janv", "Févr", "Mars", "Avr", "Mai", "Juin", "Juil", "Août", "Sept", "Oct", "Nov", "Déc"];
+  const groups = (L, solo) => filtered.length > 0 && <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: 12 }}>{L.map(([title, fn, ord]) => {
+          const rows = groupRows(fn); if (ord) rows.sort((a, b) => (Array.isArray(ord) ? ord.indexOf(a.k) - ord.indexOf(b.k) : String(a.k).localeCompare(String(b.k)))); if (rows.length < (solo ? 1 : 2)) return null; const big = !!moreG[title];
           return <div key={title} style={{ ...card, marginBottom: 0, gridColumn: big ? "1 / -1" : undefined }}><div style={{ fontSize: 16, fontWeight: 700, marginBottom: 8 }}>{title}</div><Head />{(big ? rows : rows.slice(0, 6)).map((r) => <Row key={r.k} k={r.k} r={r} />)}
             {rows.length > 6 && <button onClick={() => setMoreG((o) => ({ ...o, [title]: !o[title] }))} style={{ ...btn.ghost, width: "100%", justifyContent: "center", marginTop: 8 }}>{big ? "Voir moins" : "Voir plus (" + rows.length + ")"}</button>}</div>;
         })}</div>;
@@ -12576,15 +12608,15 @@ function BacktestView({ trades, onSave, onDelete, showToast, pairs, appSettings 
           {tile("R moyen", A.n ? fmtR(A.avg) : "—")}
           {tile("Profit factor", A.pf === Infinity ? "∞" : A.pf ? frN(A.pf) : "—")}
           {tile("Drawdown max", curve.length ? fmtR(dd) : "—")}
-          {tile("Plus longue série", streak[0] + " gains", null, streak[1] + " pertes d'affilée")}
+          {tile("Plus longue série", streak[0] + (streak[0] > 1 ? " gains" : " gain"), null, streak[1] + (streak[1] > 1 ? " pertes" : " perte"))}
         </div>
         <div style={{ ...card, padding: 18 }}>
           <div style={{ fontSize: 15, fontWeight: 800, marginBottom: 10 }}>Courbe en R</div>
           {curve.length > 1 ? <div style={{ height: 240 }}><ResponsiveContainer width="100%" height="100%"><AreaChart data={curve} margin={{ top: 5, right: 4, left: -14, bottom: 0 }}>
             <defs><linearGradient id="btg2" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor={A.R >= 0 ? C.teal : C.red} stopOpacity={0.35} /><stop offset="100%" stopColor={A.R >= 0 ? C.teal : C.red} stopOpacity={0} /></linearGradient></defs>
-            <CartesianGrid stroke={C.border} strokeDasharray="3 3" vertical={false} /><XAxis dataKey="i" hide /><YAxis tick={{ fill: C.textMuted, fontSize: 11 }} tickFormatter={(v) => v + "R"} />
+            <CartesianGrid stroke={C.border} strokeDasharray="3 3" vertical={false} /><XAxis dataKey="i" hide /><YAxis tick={{ fill: C.textMuted, fontSize: 11 }} tickFormatter={(v) => String(v).replace("-", "−").replace(".", ",") + "R"} />
             <Tooltip contentStyle={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 10 }} formatter={(v) => [fmtR(Number(v)), "Cumul"]} labelFormatter={(i) => "Trade " + i} />
-            <Area type="monotone" dataKey="r" stroke={A.R >= 0 ? C.teal : C.red} strokeWidth={2} fill="url(#btg2)" /></AreaChart></ResponsiveContainer></div> : <div style={{ color: C.textMuted, fontSize: 13.5 }}>Aucun trade</div>}
+            <Area type="linear" dataKey="r" stroke={A.R >= 0 ? C.teal : C.red} strokeWidth={2} fill="url(#btg2)" /></AreaChart></ResponsiveContainer></div> : <div style={{ color: C.textMuted, fontSize: 13.5 }}>Aucun trade</div>}
         </div>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 420px), 1fr))", gap: 12, alignItems: "start" }}>
           <BtAltCard list={filtered} card={card} />
@@ -12594,10 +12626,10 @@ function BacktestView({ trades, onSave, onDelete, showToast, pairs, appSettings 
 
       {view === "an" && <>
         <div style={{ display: "inline-flex", maxWidth: "100%", background: C.card, borderRadius: 12, marginBottom: 18, overflowX: "auto", scrollbarWidth: "none" }}><HeroSeg label="Analyse" v={an} set={setA} opts={ANS} /></div>
-        {an === "setups" && <><BtSetupFilter conds={conds} setConds={setConds} bt={bt} n={filtered.length} chip={chip} card={card} mtF={mtF} setMtF={setMtF} />{groups([["Stratégie", (t) => { const r = t.rules || {}; return r.strat ? r.strat + (r.stratOk ? " · respectée" : " · hors règles") : null; }], ["Combinaisons", (t) => { const pd = [...new Set(btPdOf(t).map((x) => x.pd + (x.tf ? " " + x.tf : "")))].sort(); return pd.length > 1 ? pd.join(" + ") : null; }], ["Target", (t) => btTgOf(t)], ["PD array", (t) => { const l = btPdOf(t).map((x) => x.pd); if (l.some((x) => BT_FAM.FVG.includes(x))) l.push("FVG (BISI + SIBI)"); return l.length ? l : "Sans setup"; }], ["PD array + TF", (t) => { const l = btPdOf(t).filter((x) => x.tf).map((x) => x.pd + " " + x.tf); return l.length ? l : null; }], ["Timeframe", (t) => { const l = btPdOf(t).map((x) => x.tf).filter(Boolean); return l.length ? l : null; }]], true)}</>}
+        {an === "setups" && <><BtSetupFilter conds={conds} setConds={setConds} bt={bt} n={filtered.length} chip={chip} card={card} mtF={mtF} setMtF={setMtF} />{groups([["Stratégie", (t) => { const r = t.rules || {}; return r.strat ? r.strat + (r.stratOk ? " · respectée" : " · hors règles") : null; }], ["Combinaisons", (t) => { const pd = [...new Set(btPdOf(t).sort((a, b) => { const o = ["MN", "W", "D", "H4", "H1", "M30", "M15", "M5"], k = (x) => (x.tf ? o.indexOf(x.tf) : 99); return k(a) - k(b) || a.pd.localeCompare(b.pd); }).map((x) => x.pd + (x.tf ? " " + x.tf : "")))]; return pd.length > 1 ? pd.join(" + ") : null; }], ["Target", (t) => btTgOf(t)], ["Tendance", (t) => { const f = (t.rules || {}).form; return f && f.trend != null ? (f.trend ? "Dans la tendance" : "Contre") : null; }], ["PD array", (t) => { const l = btPdOf(t).map((x) => x.pd); if (l.some((x) => BT_FAM.FVG.includes(x))) l.push("FVG (BISI + SIBI)"); return l.length ? l : "Sans setup"; }], ["PD array + TF", (t) => { const l = btPdOf(t).filter((x) => x.tf).map((x) => x.pd + " " + x.tf); return l.length ? l : null; }], ["Timeframe", (t) => { const l = btPdOf(t).map((x) => x.tf).filter(Boolean); return l.length ? l : null; }]], true)}</>}
         {an === "labo" && <><LvStats list={filtered} /><SlLab list={filtered} /><FvgLab list={filtered} /></>}
-        {an === "when" && (groups([["Session", (t) => String(sessOfT(t) || "").replace(" Session", "")], ["Heure NY", (t) => { const x = new Date(t.entryTime).getTime() / 1000; return String(new Date((x + tvNyOff(x)) * 1000).getUTCHours()).padStart(2, "0") + " h"; }], ["Jour", (t) => WD[new Date(t.entryTime).getUTCDay()]], ["Mois", (t) => ["Janv", "Févr", "Mars", "Avr", "Mai", "Juin", "Juil", "Août", "Sept", "Oct", "Nov", "Déc"][+String(t.entryTime).slice(5, 7) - 1]], ["Paire", (t) => t.pair], ["Sens", (t) => t.direction === "long" ? "Long" : "Short"]]) || none)}
-        {an === "err" && <div className="bt-er" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 420px), 1fr))", gap: 12, alignItems: "start", color: C.textMuted }}><BtReviewStats list={filtered} card={card} mtF={mtF} setMtF={setMtF} /><BtDiscCard list={filtered} card={card} /><BtCheckCard list={filtered} card={card} /><QualityCard trades={filtered} /><BtPotential pot={pot.filter((t) => (yearF === "all" || String(t.entryTime).slice(0, 4) === String(yearF)) && (pairF === "all" || t.pair === pairF) && (sessF === "all" || (t.rules || {}).session === sessF) && btMatchAll(t, conds))} taken={filtered.length} card={card} /></div>}
+        {an === "when" && (groups([["Session", (t) => String(sessOfT(t) || "").replace(" Session", "")], ["Heure NY", (t) => { const x = new Date(t.entryTime).getTime() / 1000; return String(new Date((x + tvNyOff(x)) * 1000).getUTCHours()).padStart(2, "0") + " h"; }, 1], ["Jour", (t) => WD[nyD(t).getUTCDay()], WD], ["Mois", (t) => MO[nyD(t).getUTCMonth()], MO], ["Paire", (t) => t.pair], ["Sens", (t) => t.direction === "long" ? "Long" : "Short"]]) || none)}
+        {an === "err" && <><LvStats list={filtered} part="err" /><div style={{ marginBottom: 12 }}>{groups([["Ta note", (t) => { const n = ((t.rules || {}).after || {}).note; return n == null ? null : n >= 8 ? "8 à 10" : n >= 5 ? "5 à 7" : "0 à 4"; }, ["8 à 10", "5 à 7", "0 à 4"]], ["Sortie", (t) => { const x = (t.rules || {}).exitReason; return Number(t.resultR) === 0 ? "BE" : x === "Manuel" ? "À la main" : x || null; }]], true)}</div><div className="bt-er" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 420px), 1fr))", gap: 12, alignItems: "start", color: C.textMuted }}><BtReviewStats list={filtered} card={card} mtF={mtF} setMtF={setMtF} /><BtDiscCard list={filtered} card={card} /><BtCheckCard list={filtered} card={card} /><QualityCard trades={filtered} /><BtPotential pot={pot.filter((t) => (yearF === "all" || String(t.entryTime).slice(0, 4) === String(yearF)) && (pairF === "all" || t.pair === pairF) && (sessF === "all" || (t.rules || {}).session === sessF) && btMatchAll(t, conds))} taken={filtered.length} card={card} /></div></>}
         {an === "vs" && <BtVsReal bt={filtered} live={liveVs} card={card} />}
       </>}
 
@@ -12606,7 +12638,7 @@ function BacktestView({ trades, onSave, onDelete, showToast, pairs, appSettings 
         {filtered.length > 48 && <button onClick={() => setShowAll((v) => !v)} style={{ ...btn.ghost, width: "100%", justifyContent: "center", marginTop: 12 }}>{showAll ? "Réduire" : "Voir les " + filtered.length + " trades"}</button>}
       </> : <div style={{ ...card, color: C.textMuted }}>Aucun trade</div>)}
 
-      {view === "trades" && <BtVerify list={filtered} />}
+      {view === "trades" && <div style={{ marginTop: 14 }}><BtVerify list={filtered} /></div>}
 
       </>}
     </div>
@@ -12753,7 +12785,7 @@ export default function TradingJournalApp() {
         const local = JSON.parse(localStorage.getItem(LS_KEY) || "[]");
         const backup = JSON.parse(localStorage.getItem(LS_KEY + "_backup") || "[]");
         const mine = local.length ? local : backup;
-        if (mine.length && local.length) localStorage.setItem(LS_KEY + "_backup", JSON.stringify(local));
+        if (mine.length && local.length) try { localStorage.setItem(LS_KEY + "_backup", phJson(local)); } catch (e) {}
         const remoteIds = new Set(remote.map((t) => String(t.id)));
         const missing = mine.filter((t) => t && t.id != null && !remoteIds.has(String(t.id)) && !tomb[String(t.id)]);
         if (remote.length === 0 && missing.length) {
@@ -12798,7 +12830,7 @@ export default function TradingJournalApp() {
       if (!same) setTrades(remote);
       if (Object.keys(pendGet()).length) flushPending();
       // Sauvegarde locale pour fallback offline
-      if (!same) try { localStorage.setItem(LS_KEY, JSON.stringify(remote)); } catch {}
+      if (!same) lsPut(LS_KEY, remote);
       await syncSettings(true);
       setDbError(null);
     } catch (e) {
@@ -12977,10 +13009,13 @@ export default function TradingJournalApp() {
   tradesRef.current = trades;
   const editOverRef = React.useRef(false); editOverRef.current = editOver;
   /* sauvegarde locale différée : un gros JSON n'est plus réécrit à chaque trade (fluidité du replay) */
+  /* photos gardées sur l'appareil : remises dans les trades au démarrage */
+  React.useEffect(() => { const L = trades.filter(phHas); if (!L.length) return; let on = true; Promise.all(L.map(phFill)).then((A) => { if (!on) return; const m = new Map(A.map((t) => [t.id, t])); setTrades((T) => T.map((t) => (m.has(t.id) && phHas(t) ? { ...t, ...Object.fromEntries(PH_KEYS.map((k) => [k, m.get(t.id)[k]])) } : t))); }); return () => { on = false; }; }, [trades]);
+  React.useEffect(() => { const h = () => showToast("Mémoire pleine", true); window.addEventListener("tjp-full", h); return () => window.removeEventListener("tjp-full", h); }, []);
   const wlRef = React.useRef(null);
-  const writeLocalSoon = (list) => { clearTimeout(wlRef.current); wlRef.current = setTimeout(() => { const go = () => { try { localStorage.setItem(LS_KEY, JSON.stringify(tradesRef.current)); } catch {} }; if (window.requestIdleCallback) window.requestIdleCallback(go, { timeout: 3000 }); else go(); }, 1200); };
+  const writeLocalSoon = (list) => { clearTimeout(wlRef.current); wlRef.current = setTimeout(() => { const go = () => { lsPut(LS_KEY, tradesRef.current); }; if (window.requestIdleCallback) window.requestIdleCallback(go, { timeout: 3000 }); else go(); }, 1200); };
   const writeLocal = writeLocalSoon;
-  React.useEffect(() => { const f = () => { try { localStorage.setItem(LS_KEY, JSON.stringify(tradesRef.current)); } catch {} }; window.addEventListener("pagehide", f); return () => window.removeEventListener("pagehide", f); }, []);
+  React.useEffect(() => { const f = () => { lsPut(LS_KEY, tradesRef.current); }; window.addEventListener("pagehide", f); return () => window.removeEventListener("pagehide", f); }, []);
 
   // ── Sauvegarder un trade (ajout ou modification) ──
   const saveTrade = async (trade) => {
