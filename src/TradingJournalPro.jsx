@@ -1255,7 +1255,7 @@ const TV_NEWS_COL = { NFP: "#ff9800", CPI: "#00acc1", FOMC: "#e91e63" }; /* brun
 const tvRgba = (h, a) => `rgba(${parseInt(h.slice(1, 3), 16)},${parseInt(h.slice(3, 5), 16)},${parseInt(h.slice(5, 7), 16)},${a})`;
 const TV_ZONE0 = { OB: "#B2EBF2", SIBI: "#FAA1A4", BISI: "#C8E6C9", BB: "#D1C4E9", IFVG: "#FFF9C4" }; /* couleurs choisies dans la palette TradingView */
 /* apparence par défaut copiée de TradingView : fond pastel très léger, bordure grise 1 px, ligne du milieu en pointillé, nom en italique noir */
-const TV_ZSTY0 = { OB: { op: 27 }, SIBI: { op: 27 }, BISI: { op: 27 }, BB: { op: 27 }, IFVG: { op: 27 } };
+const TV_ZSTY0 = { OB: { op: 30 }, SIBI: { op: 27 }, BISI: { op: 27 }, BB: { op: 27 }, IFVG: { op: 27 } };
 Object.values(TV_ZSTY0).forEach((z) => Object.assign(z, { border: "#969696", text: "#131722", mid: "#696c69" }));
 TV_ZSTY0.BB.mid = "#c2c0c4"; Object.assign(TV_ZSTY0.IFVG, { mid: "#6f6f68", border: "#6f6f6f" }); Object.assign(TV_ZSTY0.OB, { mid: "#9c9c9c", border: "#7a7a7a" }); TV_ZSTY0.SIBI.mid = "#a69c9c"; /* mesuré sur ton TradingView iPad */
 const TV_ZONE = { ...TV_ZONE0 }; /* couleurs perso (Paramètres → Zones), enregistrées avec la config */
@@ -1285,10 +1285,9 @@ const TV_PD_MAP = { OB: (side) => (side > 0 ? "OB+" : "OB-"), BISI: () => "BISI"
 /* killzones en heure de New York (heure d'été gérée automatiquement depuis 2010) */
 const KZ_SESS = [["asia", "Asia"], ["london", "LDN"], ["ny", "NY"], ["lc", "London Close"]];
 const KZ_PRESETS = {
-  site: { n: "Site", s: { asia: ["20:00", "00:00"], london: ["02:00", "05:00"], ny: ["08:30", "11:00"], nypm: ["13:30", "16:00"] } },
+  site: { n: "Forex", s: { asia: ["20:00", "00:00"], london: ["02:00", "05:00"], ny: ["08:30", "11:00"], nypm: ["13:30", "16:00"] } },
   ict: { n: "ICT", s: { asia: ["20:00", "00:00"], london: ["02:00", "05:00"], ny: ["07:00", "10:00"], lc: ["10:00", "12:00"], nypm: ["13:30", "16:00"] } },
   hugo: { n: "HugoFX", s: { asia: ["20:00", "00:00"], london: ["01:00", "05:00"], ny: ["07:00", "11:00"] } },
-  forex: { n: "Forex / Gold", s: { asia: ["20:00", "00:00"], london: ["02:00", "05:00"], ny: ["07:00", "10:00"], lc: ["10:00", "12:00"] } },
   indices: { n: "Indices", s: { asia: ["20:00", "00:00"], london: ["02:00", "05:00"], ny: ["08:30", "11:00"], nypm: ["13:30", "16:00"] } },
 };
 const TV_CFG0 = {
@@ -1302,7 +1301,7 @@ const TV_CFG0 = {
   cap: 50000, slP: 15, rr: 1, risk: 1, qty: 1, yearReset: true, showClosed: false, autoBE: true, autoBEpct: 50, layout: "2v", ltf: [15, 60, 1440], miss: false,
 };
 function tvLoadCfg() { const r = tvLoadCfg0(); tvApplyZones(r); return r; }
-function tvLoadCfg0() { try { const v = JSON.parse(localStorage.getItem("tjp_tv_cfg")); if (v && !v.rr11) { v.rr = 1; v.rr11 = true; } if (v && !v.risk1) { v.risk = 1; v.risk1 = true; } if (v && !v.vid2) { v.vid2 = true; v.countdown = false; if (v.themeOn === 10 || v.up === "#22ab94") Object.assign(v, { bordUp: "#131722", bordDn: "#131722", wickUp: "#131722", wickDn: "#131722" }); } if (v && !v.vid1) { v.vid1 = true; Object.assign(v, { bg: "#ffffff", up: "#4ecda0", down: "#000000", bordUp: "#000000", bordDn: "#131722", wickUp: "#131722", wickDn: "#131722", dark: false, themeOn: 10 }); } /* bougies comme TradingView (vidéo) */ if (v && !v.tvc3) { v.tvc3 = true; if (!v.up || v.up === "#73caa3" || v.up === "#22ab94") { v.up = "#4ecda0"; v.down = "#000000"; } if (Array.isArray(v.themes) && v.themes[10]) v.themes[10] = { ...v.themes[10], up: "#4ecda0", down: "#000000" }; v.posSty = undefined; } if (v && !v.tvc2) { v.tvc2 = true; v.zoneCol = {}; v.zoneSty = {}; } if (v && !v.tvc1) { v.tvc1 = true; if (!v.up || v.up === "#22ab94") { v.up = "#73caa3"; v.down = "#000000"; } if (Array.isArray(v.themes) && v.themes[10] && v.themes[10].up === "#22ab94") v.themes[10] = { ...v.themes[10], up: "#73caa3", down: "#000000" }; } if (v) { if (v.tf === 5) v.tf = 15; if (Array.isArray(v.ltf)) v.ltf = v.ltf.map((x) => (x === 5 ? 15 : x)); } if (v && !v.lay2) { v.lay2 = true; v.layout = "2v"; v.ltf = [240, 15, 1440]; v.tf = 15; } if (v) return { ...TV_CFG0, ...v, kz: { ...TV_CFG0.kz, ...v.kz, color: { ...TV_CFG0.kz.color, ...(v.kz || {}).color } }, lv: { ...TV_CFG0.lv, ...v.lv }, st: { ...TV_CFG0.st, ...(v.st || {}) } }; } catch (e) {} return TV_CFG0; }
+function tvLoadCfg0() { try { const v = JSON.parse(localStorage.getItem("tjp_tv_cfg")); if (v && !v.kzFx) { v.kzFx = true; if (v.kz) v.kz = { ...v.kz, preset: "site", times: { ...KZ_PRESETS.ict.s, ...(v.kz.times || {}), ...KZ_PRESETS.site.s }, on: { ...(v.kz.on || {}), asia: true, london: true, ny: true, lc: false } }; } /* forex : Asia 20-0 h, London 2-5 h, NY 8 h 30-11 h, comme le journal */ if (v && !v.rr11) { v.rr = 1; v.rr11 = true; } if (v && !v.risk1) { v.risk = 1; v.risk1 = true; } if (v && !v.vid2) { v.vid2 = true; v.countdown = false; if (v.themeOn === 10 || v.up === "#22ab94") Object.assign(v, { bordUp: "#131722", bordDn: "#131722", wickUp: "#131722", wickDn: "#131722" }); } if (v && !v.vid1) { v.vid1 = true; Object.assign(v, { bg: "#ffffff", up: "#4ecda0", down: "#000000", bordUp: "#000000", bordDn: "#131722", wickUp: "#131722", wickDn: "#131722", dark: false, themeOn: 10 }); } /* bougies comme TradingView (vidéo) */ if (v && !v.tvc3) { v.tvc3 = true; if (!v.up || v.up === "#73caa3" || v.up === "#22ab94") { v.up = "#4ecda0"; v.down = "#000000"; } if (Array.isArray(v.themes) && v.themes[10]) v.themes[10] = { ...v.themes[10], up: "#4ecda0", down: "#000000" }; v.posSty = undefined; } if (v && !v.tvc2) { v.tvc2 = true; v.zoneCol = {}; v.zoneSty = {}; } if (v && !v.tvc1) { v.tvc1 = true; if (!v.up || v.up === "#22ab94") { v.up = "#73caa3"; v.down = "#000000"; } if (Array.isArray(v.themes) && v.themes[10] && v.themes[10].up === "#22ab94") v.themes[10] = { ...v.themes[10], up: "#73caa3", down: "#000000" }; } if (v) { if (v.tf === 5) v.tf = 15; if (Array.isArray(v.ltf)) v.ltf = v.ltf.map((x) => (x === 5 ? 15 : x)); } if (v && !v.lay2) { v.lay2 = true; v.layout = "2v"; v.ltf = [240, 15, 1440]; v.tf = 15; } if (v) return { ...TV_CFG0, ...v, kz: { ...TV_CFG0.kz, ...v.kz, color: { ...TV_CFG0.kz.color, ...(v.kz || {}).color } }, lv: { ...TV_CFG0.lv, ...v.lv }, st: { ...TV_CFG0.st, ...(v.st || {}) } }; } catch (e) {} return TV_CFG0; }
 /* options graphique façon TradingView (Symbole · Ligne d'état · Échelles et lignes · Toile) */
 /* graphique sombre : les textes / traits très foncés du calque deviennent clairs (sinon invisibles sur fond sombre) */
 const tvDarkCtx = (c, isDark) => { if (c.__dk) return c; c.__dk = 1; const P = CanvasRenderingContext2D.prototype;
@@ -1984,7 +1983,7 @@ function BacktestLab0({ onSave, onDelete, appTrades = [], getApp }) {
     for (let i = 0; i < R.k; i++) { const b = R.agg.bars[i]; data[i] = { time: b.time + R.off, open: b.open, high: b.high, low: b.low, close: b.close }; }
     data[R.k] = liveBar();
     R.series.setData(data); try { R.series.applyOptions({ priceFormat: tvSeriesOpts(R.cfg).priceFormat }); } catch (e) {}
-    if (scroll && R.chart) R.chart.timeScale().scrollToRealTime();
+    if (scroll && R.chart) { const ts = R.chart.timeScale(); ts.scrollToPosition(ts.options().rightOffset || 0, false); } /* sans animation : un grand saut ne reste plus sur l'ancienne période */
     setLegend(liveBar()); rerender();
   }
 
@@ -3782,7 +3781,7 @@ function tvPaintRect(c, s, L, Tp, Wd, Hg, cw, col, selected) {
   if (lw > 0) c.strokeRect(Math.round(L) + o, Math.round(Tp) + o, Math.round(Wd), Math.round(Hg)); c.setLineDash([]);
   const fnt = (px, b, it) => (c.font = `${it ? "italic " : ""}${b ? "600 " : ""}${px}px ${TV_FONT}`);
   /* nom de la zone (BISI, OB…) en italique noir à droite, la ligne pointillée du milieu s'arrête avant (comme TradingView) */
-  let lab = 0; if (s.kind) { fnt(TV_TOUCH ? 10 : 11, false, true); const kt = s.kind + (s.tf ? " " + s.tf : ""); /* « SIBI D », « BISI H4 » : le type + l'unité de temps où il a été tracé */ const w = c.measureText(kt).width; if (w + 12 < Wd) { lab = w + 9; c.fillStyle = !Z.text || Z.text === "#131722" ? "#000000" : Z.text; c.fillText(kt, L + Wd - w - 4, Math.round(Tp + Hg / 2) + 4); } }
+  let lab = 0; if (s.kind) { fnt(TV_TOUCH ? 10 : 11, false, s.kind !== "IFVG"); const kt = s.kind + (s.tf ? " " + s.tf : ""); /* « SIBI D », « BISI H4 » : le type + l'unité de temps où il a été tracé */ const w = c.measureText(kt).width; if (w + 12 < Wd) { lab = w + 9; c.fillStyle = !Z.text || Z.text === "#131722" ? "#000000" : Z.text; c.fillText(kt, L + Wd - w - 4, Math.round(Tp + Hg / 2) + 4); } }
   if (s.mid || (s.kind && s.mid !== false)) { c.lineWidth = 1; c.setLineDash([1, 3]); c.strokeStyle = s.kind && !s.color ? (Z.mid || "#696c69") : tvAlpha(col, 0.7); c.beginPath(); c.moveTo(L, Math.round(Tp + Hg / 2) + 0.5); c.lineTo(L + Wd - lab, Math.round(Tp + Hg / 2) + 0.5); c.stroke(); c.setLineDash([]); }
   if (s.text) { const sz = s.tsize || 13; fnt(sz, s.tb, s.ti); const lines = String(s.text).split("\n"); const w = Math.max(...lines.map((l) => c.measureText(l).width)); const ha = s.tha || "center", va = s.tva || "middle";
     const x = ha === "left" ? L + 6 : ha === "right" ? L + Wd - w - 6 : L + Wd / 2 - w / 2; const th = lines.length * (sz + 3); const y0 = va === "top" ? Tp + sz + 4 : va === "bottom" ? Tp + Hg - th + sz : Tp + Hg / 2 - th / 2 + sz - 2;
@@ -4893,7 +4892,11 @@ function TvMini0({ pos, rows, ci, getAgg, min, setMin, trades, tz, cfg, blind, R
     /* même timeframe des deux côtés : défilement et zoom synchronisés */
     const sameTf = () => S.R && S.R.agg && S.A && S.R.agg.min === S.min;
     const fromMain = (r) => { if (!r || !sameTf() || S.lockR) return; S.lockR = true; try { ch.timeScale().setVisibleLogicalRange(r); } catch (e) {} S.lockR = false; };
-    const toMain = (r) => { if (!r || !sameTf() || S.lockR || !mainCh) return; S.lockR = true; try { mainCh.timeScale().setVisibleLogicalRange(r); } catch (e) {} S.lockR = false; };
+    /* ce graphique ne guide le principal que si on le touche : un saut de date ne renvoie plus l'ancienne position */
+    const mEl = ch.chartElement(), lead = () => { S.lead = performance.now(); }, hold = () => { S.held = true; lead(); }, free = () => { if (S.held) { S.held = false; lead(); } };
+    mEl.addEventListener("wheel", lead, { passive: true, capture: true }); mEl.addEventListener("dblclick", lead, true); mEl.addEventListener("pointerdown", hold, true); for (const k of ["pointerup", "pointercancel", "touchend"]) window.addEventListener(k, free, true);
+    S.follow = () => { if (!mainCh || S.held || !sameTf()) return; try { fromMain(mainCh.timeScale().getVisibleLogicalRange()); } catch (e) {} };
+    const toMain = (r) => { if (!r || !sameTf() || S.lockR || !mainCh || !(S.held || performance.now() - (S.lead || -1e9) < 1500)) return; S.lockR = true; try { mainCh.timeScale().setVisibleLogicalRange(r); } catch (e) {} S.lockR = false; };
     if (mainCh) mainCh.timeScale().subscribeVisibleLogicalRangeChange(fromMain); ch.timeScale().subscribeVisibleLogicalRangeChange(toMain);
     /* ---- dessiner et modifier directement sur ce graphique (dessins communs aux deux) ---- */
     const el = box.current;
@@ -4977,7 +4980,7 @@ function TvMini0({ pos, rows, ci, getAgg, min, setMin, trades, tz, cfg, blind, R
     const keyM = (e) => { if (!S.pend || !S.pend.clicks) return; if (e.key === "Enter") { const sh = S.pend; S.pend = null; sh.pts.pop(); if (sh.pts.length >= 2) S.commit(sh); else S.redraw(); } else if (e.key === "Escape") { S.pend = null; S.redraw(); } }; window.addEventListener("keydown", keyM, true);
     el.addEventListener("mousedown", down, true); window.addEventListener("mousemove", move, true); window.addEventListener("mouseup", up, true);
     S.unbind = () => { window.removeEventListener("keydown", keyM, true); el.removeEventListener("dblclick", dblM, true); el.removeEventListener("mousedown", down, true); window.removeEventListener("mousemove", move, true); window.removeEventListener("mouseup", up, true); };
-    return () => { cancelAnimationFrame(vraf); if (mainCh) try { mainCh.timeScale().unsubscribeVisibleLogicalRangeChange(fromMain); } catch (e) {} if (S.R && S.R.minis) S.R.minis.delete(S); if (S.R && S.R.active === S) S.R.active = null; S.unbind && S.unbind(); clearInterval(iv); if (mainCh) try { mainCh.unsubscribeCrosshairMove(toMiniT); } catch (e) {} ch.remove(); S.se = null; S.A = null; };
+    return () => { cancelAnimationFrame(vraf); for (const k of ["pointerup", "pointercancel", "touchend"]) window.removeEventListener(k, free, true); if (mainCh) try { mainCh.timeScale().unsubscribeVisibleLogicalRangeChange(fromMain); } catch (e) {} if (S.R && S.R.minis) S.R.minis.delete(S); if (S.R && S.R.active === S) S.R.active = null; S.unbind && S.unbind(); clearInterval(iv); if (mainCh) try { mainCh.unsubscribeCrosshairMove(toMiniT); } catch (e) {} ch.remove(); S.se = null; S.A = null; };
   }, []);
   useEffect(() => { if (S.ch) S.ch.timeScale().applyOptions({ tickMarkFormatter: (t, ty) => tvFmtTime(t, S.tz, ty) }); }, [blind, tz]);
   useEffect(() => {
@@ -4987,7 +4990,7 @@ function TvMini0({ pos, rows, ci, getAgg, min, setMin, trades, tz, cfg, blind, R
     try { if (S.se && S.prec !== TV_DIG) { S.prec = TV_DIG; S.se.applyOptions({ priceFormat: tvSeriesOpts(S.R ? S.R.cfg : {}).priceFormat }); } } catch (e) {}
     if (S.A !== A || S.k == null || k < S.k || ci < S.ci) { const data = new Array(k + 1); for (let j = 0; j < k; j++) data[j] = bar(A.bars[j]); data[k] = live(); S.se.setData(data); if (S.A !== A) S.ch.timeScale().scrollToRealTime(); }
     else { for (let j = S.k; j < k; j++) S.se.update(bar(A.bars[j])); S.se.update(live()); }
-    S.A = A; S.k = k; S.ci = ci;
+    S.A = A; S.k = k; S.ci = ci; if (S.follow) { requestAnimationFrame(() => { if (S.se) S.follow(); }); clearTimeout(S.fT); S.fT = setTimeout(() => { if (S.se) S.follow(); }, 80); }
     S.syncLines();
   }, [ci, min, rows, trades.length, trades.map((x) => x.status + x.sl + x.tp).join()]);
   return (
